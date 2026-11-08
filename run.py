@@ -108,15 +108,18 @@ def main():
     xy = gpd.GeoSeries(gpd.points_from_xy(cru["lon"], cru["lat"]), crs=4326).to_crs(G.graph["crs"])
     cru["x"], cru["y"] = xy.x.to_numpy(), xy.y.to_numpy()
     F2, C2, m2 = grafo.desde_centroides(G, cru, camc)
-    C2_ef = [j for j, e in zip(C2, camc["en_linea"]) if e]
+    en_linea2 = camc["en_linea"].astype(str).str.strip().str.lower().map({"true": True, "false": False})
+    assert en_linea2.notna().all(), "en_linea con valores desconocidos"
+    C2_ef = [j for j, e in zip(C2, en_linea2) if e]
     d2, w2 = cob.distancias(G, F2, R_BASE), {"jerarquía": cob.pesos_jerarquia(G, F2), "uniforme": {i: 1 for i in F2}}
     filas_F = []
     for nombre_F, FF, CC, CE, dd, ww, extra in [
             (f"{len(F)} nodos de OSM (caso base)", F, C, C_ef, d, pesos,
-             dict.fromkeys(["centroides en un nodo ya usado", "mapeo mediana m", "mapeo máx. m"], "—")),
+             dict.fromkeys(["centroides en un nodo ya usado", "mapeo mediana m", "mapeo máx. m",
+                            "centroides a más de 50 m"], "—")),
             (f"{len(cru)} cruces consolidados", F2, C2, C2_ef, d2, w2,
              {"centroides en un nodo ya usado": len(cru) - len(F2), "mapeo mediana m": float(m2.median()),
-              "mapeo máx. m": float(m2.max())})]:
+              "mapeo máx. m": float(m2.max()), "centroides a más de 50 m": int((m2 > 50).sum())})]:
         for nombre_w in ("jerarquía", "uniforme"):
             filas_F.append({"F": nombre_F, "|F|": len(FF), "cruces con cámara": len(set(CC)),
                             **fila(R_BASE, nombre_w, "no dirigida", cob.vecinos(dd, R_BASE), ww[nombre_w], FF, CC, CE),
@@ -156,18 +159,20 @@ def main():
     # si tiene una cámara en línea (con dos cámaras, se queda la que está en línea).
     rec = []
     for nombre, X, fX in [(f"Óptimo con B = {B_PLAN}", Xb, fb), ("Lexicográfica", Xl, fl)]:
-        quedan = X & set(C)
-        f_rec = cob.cobertura((X - set(C)) | (quedan & set(C_ef)), N, w)
+        sitios_q = X & set(C)
+        f_rec = cob.cobertura((X - set(C)) | (sitios_q & set(C_ef)), N, w)
         assert f_rec <= fX
+        # La 2.ª fase no penaliza una ubicación nueva sin aporte si la cobertura se satura: ninguna debe sobrar.
+        assert all(cob.cobertura(X - {j}, N, w) < fX - 1e-9 for j in X - set(C)), f"{nombre}: traslado sin aporte"
         rec.append({"plan": nombre, "traslados": len(X - set(C)),
-                    "sin cámara en línea": len(quedan - set(C_ef)),
+                    "sin cámara en línea": len(sitios_q - set(C_ef)),
                     "56 operativas %": 100 * fX / total, "solo trasladadas %": 100 * f_rec / total})
     salidas.tabla(pd.DataFrame(rec), tablas, "recuperacion")
     salidas.mapa(G, pol, [(set(C) - Xb, dict(color="tab:red", markersize=22, label="Cámara que se mueve")),
                           (set(C) & Xb, dict(color="tab:green", markersize=22, label="Cámara que se queda")),
                           (Xb - set(C), dict(color="tab:blue", markersize=22, marker="^", label="Ubicación nueva"))],
                  figuras / f"transicion_B{B_PLAN}.png",
-                 f"Plan con {B_PLAN} traslados, R = {R_BASE} m: {100 * fb / total:.1f} % de cobertura",
+                 f"Plan con {B_PLAN} traslados, R = {R_BASE} m: {100 * fb / total:.1f} % de cobertura".replace(".", ","),
                  flechas=[(o, dd) for o, dd, _ in plan_b])
     salidas.figura_curva(curva, inter[0], total, figuras / "curva.png")
     salidas.figura_sensibilidad(sens, figuras / "sensibilidad.png")
@@ -190,9 +195,10 @@ def main():
     salidas.tabla(pd.DataFrame([{"conservación": nr, "tramos (arcos con un extremo en la comuna)": len(r.u),
                                  "nodos (con el virtual)": r.n, "rango completo": obs.rango_completo(r)}
                                 for nr, r in redes.items()]), tablas, "red_observabilidad")
-    salidas.tabla(observ.rename(columns={"cámaras": "cruces", "tramos medidos": "medidos",
-                                         "tramos deducidos": "deducidos", "tramos identificables %": "tramos %",
-                                         "km identificables %": "km %", "tránsito identificable %": "tránsito %"}),
+    observ.to_csv(tablas / "observabilidad_completa.csv", index=False)   # con km y tránsito identificables
+    salidas.tabla(observ.drop(columns=["km identificables %", "tránsito identificable %"])
+                  .rename(columns={"cámaras": "cruces", "tramos medidos": "medidos",
+                                   "tramos deducidos": "deducidos", "tramos identificables %": "tramos %"}),
                   tablas, "observabilidad")   # encabezados cortos: la tabla tiene que caber en el informe
     rc = obs.rango_completo(base)
     marcas = sorted(set(range(10, len(curva_o) + 1, 10)) | {len(C), len(curva_o)})

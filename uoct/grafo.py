@@ -46,6 +46,7 @@ def desde_centroides(G, cruces, camaras):
     """F y C desde cruces ya consolidados (los 527 de Martín, en preprocesamiento/): cada
     centroide (x, y en UTM) va a su nodo más cercano del grafo y dos centroides en el mismo
     nodo cuentan una vez. Devuelve F, el nodo de cada cámara y los metros de cada centroide."""
+    assert cruces["id_cruce"].is_unique, "id_cruce repetido: dos cruces se fundirían sin aviso"
     nodos, metros = ox.distance.nearest_nodes(G, cruces["x"].to_numpy(), cruces["y"].to_numpy(), return_dist=True)
     nodo = dict(zip(cruces["id_cruce"], np.asarray(nodos).tolist()))
     return sorted(set(nodo.values())), [nodo[c] for c in camaras["id_cruce"]], pd.Series(metros, index=cruces["id_cruce"])
