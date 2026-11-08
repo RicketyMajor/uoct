@@ -50,7 +50,7 @@ def mapa(G, poligono, capas, ruta, titulo, flechas=()):
 def figura_curva(exacta, intercambio, total, ruta):
     fig, ax = plt.subplots(figsize=(6, 4))
     ax.plot([b for b, _ in exacta], [100 * f / total for _, f in exacta], "o-", label="Óptimo con a lo más B traslados")
-    ax.plot([k for k, *_ in intercambio], [100 * p[-1] / total for p in intercambio], "s--", label="Voraz de a una cámara")
+    ax.plot([k for k, *_ in intercambio], [100 * p[-1] / total for p in intercambio], "s--", label="Voraz de intercambio")
     ax.set_xlabel("Traslados")
     ax.set_ylabel("Cobertura ponderada (%)")
     ax.grid(alpha=0.3)
