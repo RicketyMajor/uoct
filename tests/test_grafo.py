@@ -1,7 +1,7 @@
 import geopandas as gpd
 import networkx as nx
 from shapely.geometry import Point, box
-from uoct.grafo import asignar_camaras, cruces_F
+from uoct.grafo import asignar_camaras, cruces_F, desde_centroides
 
 
 def grafo_juguete():
@@ -31,3 +31,13 @@ def test_asignar_camaras_al_cruce_mas_cercano_y_descarta_las_de_fuera():
     a = asignar_camaras(grafo_juguete(), [0, 1, 3], cams, box(-50, -50, 350, 50))
     assert list(a["nodo"]) == [0, 1, 3]                 # la de (5000, 0) se descarta
     assert round(a["metros"].iloc[1]) == 90
+
+
+def test_desde_centroides_deduplica_y_lleva_las_camaras_a_su_nodo():
+    import pandas as pd
+    cruces = pd.DataFrame({"id_cruce": ["X1", "X2", "X3"], "x": [3.0, 98.0, 104.0], "y": [0.0, 2.0, 0.0]})
+    cams = pd.DataFrame({"id_cruce": ["X2", "X3", "X1"]})
+    F, C, m = desde_centroides(grafo_juguete(), cruces, cams)
+    assert F == [0, 1]                                   # X2 y X3 caen en el mismo nodo
+    assert C == [1, 1, 0]
+    assert round(m.max()) == 4

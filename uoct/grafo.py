@@ -4,6 +4,7 @@ from pathlib import Path
 import geopandas as gpd
 import numpy as np
 import osmnx as ox
+import pandas as pd
 from scipy.spatial import cKDTree
 
 from .datos import CRS_UTM
@@ -39,6 +40,15 @@ def cruces_F(G, semaforos, poligono, max_m=50):
     n, d = ox.distance.nearest_nodes(G, sem.geometry.x.to_numpy(), sem.geometry.y.to_numpy(), return_dist=True)
     n, d = np.asarray(n), np.asarray(d)
     return sorted(set(n[d <= max_m].tolist()))
+
+
+def desde_centroides(G, cruces, camaras):
+    """F y C desde cruces ya consolidados (los 527 de Martín, en preprocesamiento/): cada
+    centroide (x, y en UTM) va a su nodo más cercano del grafo y dos centroides en el mismo
+    nodo cuentan una vez. Devuelve F, el nodo de cada cámara y los metros de cada centroide."""
+    nodos, metros = ox.distance.nearest_nodes(G, cruces["x"].to_numpy(), cruces["y"].to_numpy(), return_dist=True)
+    nodo = dict(zip(cruces["id_cruce"], np.asarray(nodos).tolist()))
+    return sorted(set(nodo.values())), [nodo[c] for c in camaras["id_cruce"]], pd.Series(metros, index=cruces["id_cruce"])
 
 
 def asignar_camaras(G, F, camaras, poligono, fuera_m=300):
