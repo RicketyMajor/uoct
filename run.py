@@ -85,6 +85,48 @@ def main():
     sens = pd.DataFrame(filas)
     salidas.tabla(sens, tablas, "sensibilidad")
 
+    # Datos procesados (versionados en data/procesados/): lo que el modelo usa, sin correr OSM.
+    proc = DATA / "procesados"
+    proc.mkdir(exist_ok=True)
+    cams.drop(columns="geometry").round({"metros": 1}).to_csv(proc / "camaras_piloto.csv", index=False, encoding="utf-8-sig")
+    ll = salidas.puntos(G, F).to_crs(4326).geometry
+    n_cam, n_lin = pd.Series(C).value_counts(), pd.Series(C_ef).value_counts()
+    pd.DataFrame({"nodo": F, "x": [round(G.nodes[j]["x"], 1) for j in F], "y": [round(G.nodes[j]["y"], 1) for j in F],
+                  "lat": ll.y.to_numpy(), "lon": ll.x.to_numpy(), "peso_jerarquia": [pesos["jerarquía"][j] for j in F],
+                  "camaras": [int(n_cam.get(j, 0)) for j in F], "camaras_en_linea": [int(n_lin.get(j, 0)) for j in F]}
+                 ).to_csv(proc / "cruces_F.csv", index=False, encoding="utf-8-sig")
+    rotuladas = datos.camaras_comuna(datos.leer_inventario(INVENTARIO))
+    pd.concat([rotuladas[rotuladas.distance(pol) > 300].drop(columns="geometry").assign(motivo="rotulada Santiago, a más de 300 m de la comuna"),
+               inv[dentro_pol.to_numpy() & (inv["comuna"].fillna("") != "Santiago").to_numpy()]
+               .assign(motivo="dentro de la comuna sin el rótulo Santiago (autopista o vecina; S6)")]
+              ).to_csv(proc / "camaras_excluidas.csv", index=False, encoding="utf-8-sig")
+
+    # Sensibilidad al conjunto F: los 527 cruces consolidados de Martín (preprocesamiento/, paso 2),
+    # cada centroide en su nodo más cercano de esta red, frente a los 531 nodos del caso base.
+    pre = RAIZ / "preprocesamiento" / "datos"
+    cru, camc = pd.read_csv(pre / "cruces_semaforizados.csv"), pd.read_csv(pre / "configuracion_actual.csv")
+    xy = gpd.GeoSeries(gpd.points_from_xy(cru["lon"], cru["lat"]), crs=4326).to_crs(G.graph["crs"])
+    cru["x"], cru["y"] = xy.x.to_numpy(), xy.y.to_numpy()
+    F2, C2, m2 = grafo.desde_centroides(G, cru, camc)
+    C2_ef = [j for j, e in zip(C2, camc["en_linea"]) if e]
+    d2, w2 = cob.distancias(G, F2, R_BASE), {"jerarquía": cob.pesos_jerarquia(G, F2), "uniforme": {i: 1 for i in F2}}
+    filas_F = []
+    for nombre_F, FF, CC, CE, dd, ww, extra in [
+            (f"{len(F)} nodos de OSM (caso base)", F, C, C_ef, d, pesos,
+             dict.fromkeys(["centroides en un nodo ya usado", "mapeo mediana m", "mapeo máx. m"], "—")),
+            (f"{len(cru)} cruces consolidados", F2, C2, C2_ef, d2, w2,
+             {"centroides en un nodo ya usado": len(cru) - len(F2), "mapeo mediana m": float(m2.median()),
+              "mapeo máx. m": float(m2.max())})]:
+        for nombre_w in ("jerarquía", "uniforme"):
+            filas_F.append({"F": nombre_F, "|F|": len(FF), "cruces con cámara": len(set(CC)),
+                            **fila(R_BASE, nombre_w, "no dirigida", cob.vecinos(dd, R_BASE), ww[nombre_w], FF, CC, CE),
+                            **extra})
+    sens_F = pd.DataFrame(filas_F).drop(columns=["R", "distancia"])
+    sens_F.to_csv(tablas / "sensibilidad_F_completa.csv", index=False)   # con la brecha y el mapeo
+    salidas.tabla(sens_F[["F", "|F|", "cruces con cámara", "peso", "f(C) %", "voraz %", "exacto %", "traslados lexicográfica"]]
+                  .rename(columns={"f(C) %": "actual %", "exacto %": "óptimo %", "traslados lexicográfica": "traslados"}),
+                  tablas, "sensibilidad_F")
+
     # Caso base: R_BASE, peso por jerarquía, distancia no dirigida
     N, w = cob.vecinos(d, R_BASE), pesos["jerarquía"]
     total = sum(w.values())
@@ -163,6 +205,7 @@ def main():
 
     print(control.to_string(index=False))
     print(sens.round(1).to_string(index=False))
+    print(sens_F.to_string(index=False))
     print(f"Caso base R = {R_BASE} m: f(C) = {100 * cob.cobertura(C, N, w) / total:.1f} %, "
           f"f* = {100 * fl / total:.1f} %, {len(plan)} traslados, {sum(m for *_, m in plan) / 1000:.1f} km; "
           f"se quedan {quedan} de {len(set(C))} ubicaciones")

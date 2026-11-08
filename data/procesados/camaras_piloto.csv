@@ -1,0 +1,57 @@
+﻿nombre,comuna,estado,marca,modelo,cod_marca,cod_modelo,lat,lon,en_linea,nodo,metros
+Alameda - Vicuña Mackenna,Santiago,Fuera de línea,PELCO,ESIOPC22,AXIS,Q7401,-33.437,-70.6353,False,7005397329,32.6
+Bellavista - Purísima,Santiago,En línea,PELCO,ESIOPC22,AXIS,Q7411,-33.4346,-70.6386,True,253251122,115.1
+Santa María - Recoleta,Santiago,En línea,AVIGILON,2.0C-H5A-RGDPTZ-DP36,,,-33.4325,-70.6485,True,318525168,59.2
+Cardenal Caro - Independencia,Santiago,En línea,PELCO,ESIOPC22,AXIS,Q7401,-33.4323,-70.653,True,3794770275,70.9
+Alameda - Santa Rosa,Santiago,En línea,PELCO,ESIOP36,AXIS,Q7401,-33.4428,-70.6462,True,14805063,11.3
+Cardenal Caro - Puente Loreto,Santiago,En línea,PELCO,ESIOPC22,AXIS,Q7401,-33.4345,-70.6428,True,285738885,22.5
+Alameda - Matucana,Santiago,Fuera de línea,AXIS (Domo IP),Q6075-E PTZ,,,-33.4507,-70.679,False,1873262215,2.2
+Vicuña Mackenna - Diagonal Paraguay,Santiago,En línea,AXIS (Domo IP),P5655-E,,,-33.4418,-70.6337,True,130334604,29.1
+Vicuña Mackenna - Matta,Santiago,En línea,PELCO,ESIOPC22,AXIS,Q7411,-33.4555,-70.6298,True,3634244593,7.9
+Vicuña Mackenna - Irarrázaval,Santiago,En línea,PELCO,ESIOP36,AXIS,Q7401,-33.4518,-70.6308,True,476178247,23.2
+Alameda - Tucapel Jiménez,Santiago,En línea,PELCO,ESIOPC22,AXIS,Q7401,-33.4454,-70.6585,True,3903526592,14.4
+Alameda - Manuel Rodriguez,Santiago,En línea,PELCO,ESIOPC22,AXIS,Q7401,-33.4465,-70.6607,True,15542069,1.8
+Merced - Santa Lucia,Santiago,En línea,PELCO,ESIOPC22,AXIS,Q7401,-33.4376,-70.6434,True,386261,13.8
+Santa Isabel - Nataniel Cox,Santiago,En línea,PELCO,ESIOPC22,AXIS,Q7401,-33.4524,-70.6528,True,13882300,9.6
+Alameda - Ricardo Cumming,Santiago,Fuera de línea,PELCO,ESIOPC22,AXIS,Q7401,-33.4476,-70.6674,False,6809871672,7.2
+Alameda - Brasil,Santiago,Fuera de línea,PELCO,ESIOP36,AXIS,Q7401,-33.4468,-70.6646,False,14083350,7.7
+Alameda - Almirante Latorre,Santiago,En línea,PELCO,CC3701H-2,AXIS,Q7401,-33.4473,-70.6646,True,4765531800,21.6
+Alameda - Nataniel Cox,Santiago,En línea,PELCO,ESIOPC22,AXIS,Q7401,-33.4449,-70.6541,True,253351430,3.2
+Agustinas - San Martin,Santiago,En línea,PELCO,ESIOPCBW24,AXIS,Q7401,-33.4414,-70.6578,True,386343,6.7
+Agustinas - Morande,Santiago,En línea,PELCO,ES30C22,AXIS,Q7401,-33.441,-70.6534,True,386332,10.3
+Agustinas - San Antonio,Santiago,Fuera de línea,PELCO,ESIOPC22,AXIS,Q7401,-33.4405,-70.648,False,5952398729,5.9
+Compañía - San Martin,Santiago,En línea,AXIS (Domo IP),Q6075-E PTZ,,,-33.4391,-70.6581,True,386287,8.6
+Compañía - Teatinos,Santiago,En línea,PELCO,ESIOPC22,AXIS,Q7401,-33.4389,-70.6553,True,386284,7.1
+Manuel Rodriguez - Santo Domingo,Santiago,Fuera de línea,PELCO (Domo),VK-5654R,AXIS,Q7401,-33.4371,-70.6597,False,386418,1.4
+Diagonal Paraguay - Lira,Santiago,En línea,PELCO,ESIOPC22,AXIS,Q7401,-33.4429,-70.6411,True,388717,11.3
+Matta - Viel,Santiago,En línea,PELCO,ESIOPC22,AXIS,Q7401,-33.4603,-70.6565,True,253366629,6.1
+Vicuña Mackenna - Santa Isabel,Santiago,En línea,PELCO,ESIOPC22,AXIS,Q7401,-33.4473,-70.6322,True,12861977568,15.7
+Club Hípico - Blanco Encalada,Santiago,En línea,PELCO,ESIOP36,AXIS,Q7401,-33.4571,-70.6649,True,3301484072,11.4
+Bandera - Catedral,Santiago,En línea,AXIS (Domo IP),Q6075-E PTZ,AXIS (Domo IP),Q6010-E,-33.4375,-70.6525,True,386302,14.0
+Carmen - Santa Isabel,Santiago,Fuera de línea,PELCO,ESIOP36,AXIS,Q7401,-33.4498,-70.6415,False,15754772,12.3
+San Francisco - Tarapacá,Santiago,Fuera de línea,PELCO,ESIOP36,AXIS,Q7401,-33.4466,-70.647,False,3708505565,12.7
+General Mackenna - Teatinos,Santiago,En línea,PELCO,ESIOP36,AXIS,Q7401,-33.4331,-70.6559,True,4390695420,9.8
+San Diego - Tarapacá,Santiago,En línea,PELCO,ESIOP36,AXIS,Q7401,-33.4474,-70.651,True,3708505568,8.9
+Matta - Carmen,Santiago,En línea,AXIS,Q8685-E PTZ,,,-33.4575,-70.6395,True,1857514354,7.5
+Matta - San Diego,Santiago,En línea,Axis,AXIS Q7401,AXIS,Q7401,-33.4595,-70.6491,True,15092695,4.7
+Matta - Nataniel Cox,Santiago,En línea,HIKVISION,S/N,AXIS,Q7401,-33.4598,-70.6516,True,253359380,8.2
+Morande - Santo Domingo,Santiago,En línea,PELCO,ESIOP36,AXIS,Q7401,-33.4364,-70.6541,True,373499094,11.5
+santa isabel- portugal,Santiago,Operativa,PELCO,ESIOPC22,AXIS,Q7401,-33.4481,-70.6353,True,388715,11.2
+Portugal - Ñuble,Santiago,En línea,PELCO,ESIOP36,AXIS,Q7401,-33.4677,-70.6302,True,265664851,11.1
+Matucana - Mapocho,Santiago,En línea,PELCO,ES6230,,,-33.4329,-70.6805,True,4480062182,15.2
+Lord Cochrane - Tarapacá,Santiago,En línea,PELCO,ES31CBW35-5M,AXIS,Q7401,-33.4479,-70.6549,True,253348621,10.0
+Manuel Rodriguez - Agustinas,Santiago,En línea,Axis,AXIS Q7401,AXIS,Q7401,-33.4415,-70.6596,True,14760679,12.1
+Matta - San Francisco,Santiago,En línea,PELCO,ESIOP36,AXIS,Q7401,-33.4587,-70.6453,True,253338369,6.0
+Vicuña Mackenna - Ñuble,Santiago,En línea,PELCO,ESIOP36,AXIS,Q7401,-33.4673,-70.6263,True,12861940858,10.6
+Portugal - Curicó,Santiago,En línea,PELCO,ESIOP36,AXIS,Q7401,-33.4445,-70.6369,True,386248,3.9
+Matucana - Portales,Santiago,En línea,Axis,AXIS Q7401,AXIS,Q7401,-33.4437,-70.6796,True,253281862,4.9
+Nataniel Cox - Ñuble,Santiago,En línea,HIKVISION,DS-2ZMD3607-DFG,AXIS,Q7401,-33.4699,-70.65,True,265665143,11.5
+Alameda - Portugal,Santiago,En línea,PELCO,ESIOP36,AXIS,Q7401,-33.4402,-70.6403,True,5664289140,18.8
+Balmaceda - Bulnes,Santiago,Fuera de línea,PELCO,ES6230,,,-33.4281,-70.672,False,264246080,31.5
+Compañía - Manuel Rodriguez,Santiago,En línea,AXIS (Domo IP),Q6075-E PTZ,AXIS (Domo IP),Q6010-E,-33.4393,-70.6593,True,386229,11.2
+Compañía - San Martin,Santiago,En línea,AXIS (Domo IP),Q6075-E PTZ,AXIS (Domo IP),Q6010-E,-33.4387,-70.6538,True,386283,8.7
+Alameda - Libertad,Santiago,Fuera de línea,VIVOTEK,SD9366-EHL,,,-33.4492,-70.6728,False,4401471316,15.0
+Manuel Rodriguez - Huérfanos,Santiago,Fuera de línea,HIKVISION,DS-2DY9236X-A,AXIS,Q6075E,-33.4404,-70.6593,False,386229,122.2
+Morande - Compañía,Santiago,Fuera de línea,AXIS (Domo IP),Q6075-E PTZ,,,-33.4387,-70.6538,False,386283,8.7
+M.Rodriguez - Toesca,Santiago,En línea,AVIGILON,2.0C-H5A-RGDPTZ-DP36,,,-33.4526,-70.6589,True,13877046,11.2
+Amunategui - Catedral,Santiago,Fuera de línea,PELCO,ES30CBW24-5N,AXIS,Q7401,-33.4379,-70.6568,False,386349,9.8

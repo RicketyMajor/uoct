@@ -11,18 +11,39 @@ Prototipo del proyecto semestral: ¿dónde deberían estar las cámaras de la UO
 
 `run.py` escribe en `out/` (no va al repo):
 
-- `tablas/` — cada tabla en `.csv` y en `.tex` (para `\input` en el informe): `control` (contraste con el Estado del proyecto), `sensibilidad` (radio, peso y sentido), `curva` (cobertura óptima con a lo más B traslados), `traslados` (plan de la transición lexicográfica), `traslados_B10` (plan con 10 traslados), `intercambio` (voraz de a una cámara según el umbral δ), `red_observabilidad` (tramos, nodos y rango completo de las dos variantes), `observabilidad` (cuánto se deduce con cada configuración, con y sin centroides), `curva_observabilidad` (rango del voraz de observabilidad según las cámaras).
+- `tablas/` — cada tabla en `.csv` y en `.tex` (para `\input` en el informe): `control` (contraste con el Estado del proyecto), `sensibilidad` (radio, peso y sentido), `curva` (cobertura óptima con a lo más B traslados), `traslados` (plan de la transición lexicográfica), `traslados_B10` (plan con 10 traslados), `intercambio` (voraz de a una cámara según el umbral δ), `red_observabilidad` (tramos, nodos y rango completo de las dos variantes), `observabilidad` (cuánto se deduce con cada configuración, con y sin centroides), `curva_observabilidad` (rango del voraz de observabilidad según las cámaras), `sensibilidad_F` (el caso base frente a los cruces consolidados de Martín).
 - `figuras/` — `estado.png`, `transicion.png`, `transicion_B10.png`, `curva.png`, `sensibilidad.png`, `curva_observabilidad.png`, `observabilidad_actual.png` y `observabilidad_voraz.png` (tramos medidos, deducidos y sin información).
 - `mapa.html` — mapa interactivo (cruces, cámaras de hoy, configuración objetivo y traslados).
 
 `python run.py --descargar` vuelve a bajar la red y los semáforos de OpenStreetMap. Sin esa opción se usa la copia de `data/`, para que todo el grupo corra sobre la misma red.
+
+## Datos procesados (`data/procesados/`, en el repo)
+
+Lo que usa el modelo, para revisarlo sin correr nada. `run.py` reescribe los tres CSV:
+
+| Archivo | Qué es |
+|---|---|
+| `inventario_procesado.xlsx` | El inventario de la UOCT depurado por el equipo: 1.037 cámaras, 484 válidas sin duplicados, las sin coordenadas, las incidencias (duplicados, una longitud mal tipeada) y el resumen por comuna |
+| `camaras_piloto.csv` | Las 56 cámaras del piloto: columnas del inventario, `en_linea` («Operativa» cuenta como en línea), `nodo` (su cruce de F) y `metros` hasta él |
+| `cruces_F.csv` | Los 531 cruces de F: `nodo` de OSM, `x`/`y` (UTM 19S), `lat`/`lon`, `peso_jerarquia` (veh/día, el w_i provisional), `camaras` y `camaras_en_linea` |
+| `camaras_excluidas.csv` | Las que no entran, con su `motivo`: las 2 rotuladas «Santiago» a más de 300 m de la comuna y las 36 dentro de la comuna sin ese rótulo (autopista o comunas vecinas, supuesto S6) |
+
+## Preprocesamiento (Martín Ramos, `preprocesamiento/`)
+
+El primer procesamiento del equipo, con su propia estructura (`scripts/`, `datos/`, `resultados/`) y su `LEEME.md`:
+
+- **paso 0**: las 58 cámaras rotuladas «Santiago», con la incertidumbre que implican los decimales de cada coordenada. C045 «Nataniel Cox - Ñuble» tiene unos 929 m;
+- **paso 1**: el grafo de OSM (6.519 nodos, 9.088 arcos) y los 1.011 nodos de semáforo;
+- **paso 2**: los **527 cruces consolidados**. Une los semáforos a menos de 25 m entre sí; es el mayor umbral con el que ningún grupo pasa de 50 m de diámetro. Después, cada cámara va a su cruce (`datos/cruces_semaforizados.csv` y `datos/configuracion_actual.csv`).
+
+`run.py` usa esos 527 cruces como sensibilidad del conjunto F (`desde_centroides` en `uoct/grafo.py`): cada centroide va a su nodo más cercano de nuestra red. El resultado es la tabla `sensibilidad_F`.
 
 ## Qué hace cada módulo
 
 | Módulo | Qué hace |
 |---|---|
 | `uoct/datos.py` | Lee el inventario CCTV (hoja «RM») y filtra las cámaras de la comuna, en UTM 19S (EPSG:32719) |
-| `uoct/grafo.py` | Red para autos de OSM con 500 m de margen; F = intersecciones a ≤ 50 m de un semáforo; cada cámara a su cruce de F más cercano |
+| `uoct/grafo.py` | Red para autos de OSM con 500 m de margen; F = intersecciones a ≤ 50 m de un semáforo; cada cámara a su cruce de F más cercano; `desde_centroides` lleva cruces ya consolidados (los de Martín) a la red |
 | `uoct/cobertura.py` | Distancias por la red (no dirigida, o dirigida aguas arriba), vecindades N_i para un radio R, pesos w_i y la cobertura f(X) |
 | `uoct/modelo.py` | MCLP con p cámaras: voraz, exacto (Pyomo + HiGHS), lexicográfico en dos fases y curva f*(B) |
 | `uoct/transicion.py` | Asignación húngara (qué cámara va a dónde) y voraz de a una cámara |
