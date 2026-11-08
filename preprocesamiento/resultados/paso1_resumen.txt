@@ -1,0 +1,37 @@
+======================================================================
+PASO 1 — Grafo vial del sector piloto y georreferenciación de cámaras
+======================================================================
+Cámaras cargadas: 58  (44 en línea)
+
+Descargando la red vial desde OpenStreetMap (sin simplificar)...
+  Grafo obtenido por nombre de lugar: Santiago, Provincia de Santiago, Región Metropolitana, Chile
+  Sin simplificar : 11,822 nodos | semáforos etiquetados: 1011
+  Simplificado    : 6,519 nodos | 9,088 arcos | semáforos conservados: 1011
+
+Conjuntos candidatos para ubicar cámaras:
+  F1 — semáforos etiquetados en OSM      : 1011
+  F2 — intersecciones reales (>=3 calles): 2185
+
+  Nodos de semáforo en OSM: 1011
+  Cruces semaforizados distintos (agrupando a menos de 40 m): 451
+  Razón nodos por cruce: 2.24
+  Este es el número a contrastar con el catastro de la UOCT: si ellos reportan
+  una cantidad parecida de cruces semaforizados para la comuna, OSM sirve como
+  fuente de F; si difiere mucho, hay que pedirles el catastro.
+
+Proyectando el grafo a coordenadas métricas...
+  Sistema de referencia: EPSG:32719
+  (se espera UTM 19S / EPSG:32719 para la latitud de Santiago)
+
+Asociando cada cámara a su nodo más cercano (sobre el grafo proyectado)...
+  Distancia cámara->nodo: mediana 6.8 m | máxima 992.8 m
+  Cámaras a más de 100 m de cualquier nodo (revisar su coordenada):
+    C018  Bellavista - Arzobispo                     904.5 m
+    C046  Nicasio Retamales - Obispo Vásquez         992.8 m
+
+  Cámaras que comparten nodo con otra: 2
+  (redundancia medida sobre la red, no por distancia en línea recta)
+    nodo 386283: 2 cámaras -> Compañía - San Martin | Morande - Compañía
+
+  Cámaras sobre un nodo con semáforo etiquetado: 14 de 58
+  Cámaras sobre una intersección real          : 19 de 58

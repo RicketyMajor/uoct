@@ -1,0 +1,35 @@
+======================================================================
+PASO 2 — Consolidación del conjunto candidato y de la configuración actual
+======================================================================
+
+Sensibilidad del umbral de agrupamiento:
+  umbral | cruces | diámetro máx. del grupo
+     15 m |    809 |      27 m
+     20 m |    619 |      49 m
+     25 m |    527 |      50 m  <- elegido
+     30 m |    489 |      84 m
+     40 m |    449 |      97 m
+     50 m |    436 |     129 m
+
+Nodos de semáforo en OSM            : 1011
+Cruces semaforizados tras agrupar   : 527   <- este es el conjunto F
+Nodos por cruce (promedio)          : 1.92
+Distribución de accesos por cruce   : 1 nodo(s): 135, 2 nodo(s): 323, 3 nodo(s): 51, 4 nodo(s): 14, 5 nodo(s): 3, 6 nodo(s): 1
+
+Cámaras que caen fuera de la red vial del sector (> 500 m): 2
+  C018  Bellavista - Arzobispo                         904.5 m  (-33.4305, -70.6279)
+  C046  Nicasio Retamales - Obispo Vásquez             992.8 m  (-33.4548, -70.6888)
+Cámaras que quedan en el piloto     : 56   <- este es el p del modelo
+
+Distancia de cada cámara al cruce semaforizado más cercano:
+  mediana   13.2 m | promedio   16.7 m | máxima  117.3 m
+  a  30 m o menos de un cruce semaforizado: 52 de 56 (93 %)
+  a  60 m o menos de un cruce semaforizado: 55 de 56 (98 %)
+  a 100 m o menos de un cruce semaforizado: 55 de 56 (98 %)
+  a 200 m o menos de un cruce semaforizado: 56 de 56 (100 %)
+
+Redundancia medida sobre el conjunto candidato:
+  Cruces distintos ocupados por al menos una cámara: 54
+  Cruces con 2 o más cámaras                       : 2
+    X150: 2 cámaras -> Compañía - San Martin | Morande - Compañía
+    X341: 2 cámaras -> Compañía - Manuel Rodriguez | Manuel Rodriguez - Huérfanos

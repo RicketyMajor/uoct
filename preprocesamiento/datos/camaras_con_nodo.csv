@@ -1,0 +1,59 @@
+﻿id,nombre,estado,en_linea,lat,lon,dec_lat,dec_lon,incert_m,revisar_precision,fila_original,nodo,dist_snap_m
+C001,Agustinas - Morande,En línea,True,-33.441,-70.6534,3,4,111.0,False,284,13556040703,2.9
+C002,Agustinas - San Antonio,Fuera de línea,False,-33.4405,-70.648,4,3,93.0,False,285,11174401822,4.1
+C003,Agustinas - San Martin,En línea,True,-33.4414,-70.6578,4,4,11.0,False,283,12331366411,3.8
+C004,Alameda - Almirante Latorre,En línea,True,-33.4473,-70.6646,4,4,11.0,False,281,1857514325,16.5
+C005,Alameda - Brasil,Fuera de línea,False,-33.4468,-70.6646,4,4,11.0,False,280,14083350,7.7
+C006,Alameda - Libertad,Fuera de línea,False,-33.4492,-70.6728,4,4,11.0,False,318,5895442451,8.1
+C007,Alameda - Manuel Rodriguez,En línea,True,-33.4465,-70.6607,4,4,11.0,False,276,15542069,1.8
+C008,Alameda - Matucana,Fuera de línea,False,-33.4507,-70.679,4,3,93.0,False,271,1873262215,2.2
+C009,Alameda - Nataniel Cox,En línea,True,-33.4449,-70.6541,4,4,11.0,False,282,253351430,3.2
+C010,Alameda - Portugal,En línea,True,-33.4402,-70.6403,4,4,11.0,False,313,9138680208,7.6
+C011,Alameda - Ricardo Cumming,Fuera de línea,False,-33.4476,-70.6674,4,4,11.0,False,279,6809871672,7.2
+C012,Alameda - Santa Rosa,En línea,True,-33.4428,-70.6462,4,4,11.0,False,269,13356548815,7.6
+C013,Alameda - Tucapel Jiménez,En línea,True,-33.4454,-70.6585,4,4,11.0,False,275,10722206195,5.8
+C014,Alameda - Vicuña Mackenna,Fuera de línea,False,-33.437,-70.6353,3,4,111.0,False,265,13424704163,9.9
+C015,Amunategui - Catedral,Fuera de línea,False,-33.4379,-70.6568,4,4,11.0,False,322,13311029623,4.9
+C016,Balmaceda - Bulnes,Fuera de línea,False,-33.4281,-70.672,4,3,93.0,False,314,8164820653,17.1
+C017,Bandera - Catedral,En línea,True,-33.4375,-70.6525,4,4,11.0,False,294,13259782724,5.3
+C018,Bellavista - Arzobispo,En línea,True,-33.4305,-70.6279,4,4,11.0,False,292,14805038,904.5
+C019,Bellavista - Purísima,En línea,True,-33.4346,-70.6386,4,4,11.0,False,266,285738846,39.1
+C020,Cardenal Caro - Independencia,En línea,True,-33.4323,-70.653,4,3,93.0,False,268,11011490619,25.0
+C021,Cardenal Caro - Puente Loreto,En línea,True,-33.4345,-70.6428,4,4,11.0,False,270,13738652277,7.5
+C022,Carmen - Santa Isabel,Fuera de línea,False,-33.4498,-70.6415,4,4,11.0,False,295,7086673171,9.1
+C023,Club Hípico - Blanco Encalada,En línea,True,-33.4571,-70.6649,4,4,11.0,False,293,9104562758,5.8
+C024,Compañía - Manuel Rodriguez,En línea,True,-33.4393,-70.6593,4,4,11.0,False,315,386229,11.2
+C025,Compañía - San Martin,En línea,True,-33.4387,-70.6538,4,4,11.0,False,316,386283,8.7
+C026,Compañía - San Martin,En línea,True,-33.4391,-70.6581,4,4,11.0,False,286,13311029657,2.9
+C027,Compañía - Teatinos,En línea,True,-33.4389,-70.6553,4,4,11.0,False,287,386284,7.1
+C028,Diagonal Paraguay - Lira,En línea,True,-33.4429,-70.6411,4,4,11.0,False,289,11053884070,5.5
+C029,General Mackenna - Teatinos,En línea,True,-33.4331,-70.6559,4,4,11.0,False,297,10720061284,4.9
+C030,Lord Cochrane - Tarapacá,En línea,True,-33.4479,-70.6549,4,4,11.0,False,306,13363751506,2.4
+C031,M.Rodriguez - Toesca,En línea,True,-33.4526,-70.6589,4,4,11.0,False,321,9588074243,8.7
+C032,Manuel Rodriguez - Agustinas,En línea,True,-33.4415,-70.6596,4,4,11.0,False,307,12536862769,6.7
+C033,Manuel Rodriguez - Huérfanos,Fuera de línea,False,-33.4404,-70.6593,4,4,11.0,False,319,3158195727,7.5
+C034,Manuel Rodriguez - Santo Domingo,Fuera de línea,False,-33.4371,-70.6597,4,4,11.0,False,288,386418,1.4
+C035,Matta - Carmen,En línea,True,-33.4575,-70.6395,4,4,11.0,False,299,7086673164,5.8
+C036,Matta - Nataniel Cox,En línea,True,-33.4598,-70.6516,4,4,11.0,False,301,11056201845,1.0
+C037,Matta - San Diego,En línea,True,-33.4595,-70.6491,4,4,11.0,False,300,15092695,4.7
+C038,Matta - San Francisco,En línea,True,-33.4587,-70.6453,4,4,11.0,False,308,1070152546,5.8
+C039,Matta - Viel,En línea,True,-33.4603,-70.6565,4,4,11.0,False,290,253366629,6.1
+C040,Matucana - Mapocho,En línea,True,-33.4329,-70.6805,4,4,11.0,False,305,12536543735,3.1
+C041,Matucana - Portales,En línea,True,-33.4437,-70.6796,4,4,11.0,False,311,253281862,4.9
+C042,Merced - Santa Lucia,En línea,True,-33.4376,-70.6434,4,4,11.0,False,277,11057852548,7.0
+C043,Morande - Compañía,Fuera de línea,False,-33.4387,-70.6538,4,4,11.0,False,320,386283,8.7
+C044,Morande - Santo Domingo,En línea,True,-33.4364,-70.6541,4,4,11.0,False,302,13259782715,8.9
+C045,Nataniel Cox - Ñuble,En línea,True,-33.4699,-70.65,4,2,929.0,True,312,12556413305,4.6
+C046,Nicasio Retamales - Obispo Vásquez,Fuera de línea,False,-33.4548,-70.6888,4,4,11.0,False,317,13680375947,992.8
+C047,Portugal - Curicó,En línea,True,-33.4445,-70.6369,4,4,11.0,False,310,386248,3.9
+C048,Portugal - Ñuble,En línea,True,-33.4677,-70.6302,4,4,11.0,False,304,13743940138,7.0
+C049,San Diego - Tarapacá,En línea,True,-33.4474,-70.651,4,3,93.0,False,298,9948724704,5.6
+C050,San Francisco - Tarapacá,Fuera de línea,False,-33.4466,-70.647,4,3,93.0,False,296,13363743459,6.2
+C051,Santa Isabel - Nataniel Cox,En línea,True,-33.4524,-70.6528,4,4,11.0,False,278,8575428604,2.9
+C052,Santa María - Recoleta,En línea,True,-33.4325,-70.6485,4,4,11.0,False,267,457457972,12.8
+C053,Vicuña Mackenna - Diagonal Paraguay,En línea,True,-33.4418,-70.6337,4,4,11.0,False,272,12861940890,25.5
+C054,Vicuña Mackenna - Irarrázaval,En línea,True,-33.4518,-70.6308,4,4,11.0,False,274,12861977632,16.2
+C055,Vicuña Mackenna - Matta,En línea,True,-33.4555,-70.6298,4,4,11.0,False,273,148790213,13.7
+C056,Vicuña Mackenna - Santa Isabel,En línea,True,-33.4473,-70.6322,4,4,11.0,False,291,12861977566,11.5
+C057,Vicuña Mackenna - Ñuble,En línea,True,-33.4673,-70.6263,4,4,11.0,False,309,12329820128,17.5
+C058,santa isabel- portugal,Operativa,True,-33.4481,-70.6353,4,4,11.0,False,303,13738737903,2.3

@@ -1,0 +1,6 @@
+# Dependencias del proyecto — instalar dentro del entorno virtual
+osmnx>=2.0        # red vial desde OpenStreetMap, proyección, emparejamiento espacial
+scipy>=1.11       # vecino más cercano y algoritmo húngaro (paso 5)
+pandas>=2.0       # manejo de los CSV del inventario
+matplotlib>=3.8   # figuras de verificación y mapas comparativos
+pulp>=2.7         # modelo MCLP exacto con CBC (paso 4)
