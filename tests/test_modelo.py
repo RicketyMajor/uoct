@@ -50,3 +50,32 @@ def test_curva_B_crece_y_llega_al_optimo():
     assert valores[0] == cobertura(C, N, w)                          # B = 0: quedarse como está
     assert all(a <= b for a, b in zip(valores, valores[1:]))
     assert valores[-1] == optimo(N, w, F, 3)                         # con 3 traslados se llega a f*
+
+
+def test_exacto_informa_optimalidad_y_gap():
+    N, w, F = instancia(1)
+    info = {}
+    X, f = exacto(N, w, F, 3, info=info)
+    assert info["optimo"] is True
+    assert info["gap"] <= 1e-9
+    assert info["segundos"] >= 0
+
+
+def test_lexicografico_informa_las_dos_fases():
+    N, w, F = instancia(2)
+    info = {}
+    lexicografico(N, w, F, 3, {0, 1, 2}, info=info)
+    assert info["fase1"]["optimo"] and info["fase2"]["optimo"]
+
+
+def test_lexicografico_con_alfa_conserva_lo_maximo_posible():
+    for s in range(5):
+        N, w, F = instancia(s)
+        C = {0, 1, 2}
+        fstar = optimo(N, w, F, 3)
+        for alfa in (1.0, 0.95, 0.85):
+            X, f, quedan = lexicografico(N, w, F, 3, C, alfa=alfa)
+            assert f >= alfa * fstar - 1e-6
+            mejor = max(len(set(Y) & C) for Y in itertools.combinations(F, 3)
+                        if cobertura(Y, N, w) >= alfa * fstar - 1e-6)
+            assert quedan == mejor
