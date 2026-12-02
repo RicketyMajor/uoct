@@ -12,12 +12,12 @@ import osmnx as ox  # noqa: E402
 from shapely.geometry import Point  # noqa: E402
 
 
-def tabla(df, carpeta, nombre):
+def tabla(df, carpeta, nombre, decimales=1):
     carpeta = Path(carpeta)
     carpeta.mkdir(parents=True, exist_ok=True)
     df.to_csv(carpeta / f"{nombre}.csv", index=False)
     # Todo a texto con coma decimal: el `decimal` de pandas falla con columnas de enteros.
-    tex = df.apply(lambda col: col.map(lambda v: f"{v:.1f}".replace(".", ",") if isinstance(v, float) else str(v)))
+    tex = df.apply(lambda col: col.map(lambda v: f"{v:.{decimales}f}".replace(".", ",") if isinstance(v, float) else str(v)))
     (carpeta / f"{nombre}.tex").write_text(tex.to_latex(index=False, escape=True), encoding="utf-8")
 
 
@@ -59,12 +59,13 @@ def figura_curva(exacta, intercambio, total, ruta):
     plt.close(fig)
 
 
-def figura_sensibilidad(df, ruta):
+def figura_sensibilidad(df, ruta, distancia="aguas arriba"):
+    """Cobertura actual y óptima según el radio, en el sentido del caso base."""
     fig, ax = plt.subplots(figsize=(6, 4))
-    for (peso, g), color in zip(df[df["distancia"] == "no dirigida"].groupby("peso"), ["tab:blue", "tab:orange"]):
+    for (peso, g), color in zip(df[df["distancia"] == distancia].groupby("peso"), ["tab:blue", "tab:orange"]):
         ax.plot(g["R"], g["f(C) %"], "o--", color=color, label=f"Actual (peso {peso})")
         ax.plot(g["R"], g["exacto %"], "o-", color=color, label=f"Óptimo (peso {peso})")
-    ax.set_xlabel("Radio de cobertura R (m, por la red)")
+    ax.set_xlabel(f"Radio de cobertura R (m, por la red, {distancia})")
     ax.set_ylabel("Cobertura (%)")
     ax.grid(alpha=0.3)
     ax.legend(fontsize=8)
