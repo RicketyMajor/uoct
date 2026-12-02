@@ -63,3 +63,29 @@ def cobertura(X, N, w):
     """f(X): suma de w_i de los cruces con al menos una cámara de X a distancia ≤ R."""
     X = set(X)
     return sum(w[i] for i, js in N.items() if js & X)
+
+
+# Cobertura previa (KS, K4): cámaras de otra red que la UOCT ya ve (las municipales).
+TRONCAL = {"trunk", "primary"}
+
+
+def cubiertos_por(N, M):
+    """Cruces que ve una cámara en algún nodo de M, con la misma regla de las cámaras del modelo."""
+    return {i for i, js in N.items() if js & set(M)}
+
+
+def troncales(G, F):
+    """Cruces de F donde llega una vía trunk o primary (o sus _link): el escenario
+    «vías estratégicas» del acceso de la UOCT a las cámaras municipales."""
+    def troncal(h):
+        return any(str(x).removesuffix("_link") in TRONCAL for x in (h if isinstance(h, list) else [h]))
+    return {j for j in F if any(troncal(d.get("highway")) for *_, d in
+                                [*G.in_edges(j, data=True), *G.out_edges(j, data=True)])}
+
+
+def descontar(w, cubiertos, phi=1.0):
+    """Lo que le queda por aportar a una cámara de la UOCT cuando otra red ya ve los cruces
+    `cubiertos` con una fracción phi del peso: w2_i = (1 − phi)·w_i ahí, w_i en el resto.
+    La cobertura total de X es cobertura(X, N, w2) + base. Con phi = 0 no hay cobertura previa."""
+    w2 = {i: (1 - phi) * v if i in cubiertos else v for i, v in w.items()}
+    return w2, sum(phi * w[i] for i in cubiertos if i in w)
