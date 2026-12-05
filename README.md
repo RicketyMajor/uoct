@@ -1,13 +1,47 @@
 # UOCT — Redistribución de cámaras CCTV (Grafos y Algoritmos, UDP)
 
-Prototipo del proyecto semestral: ¿dónde deberían estar las cámaras de la UOCT en la comuna de Santiago y cómo se llega ahí desde donde están hoy?
+Proyecto semestral: ¿dónde deberían estar las 56 cámaras de la UOCT en la comuna de Santiago y cómo se llega ahí desde donde están hoy?
+Un modelo de cobertura máxima (MCLP) sobre los cruces semaforizados de la comuna, resuelto con HiGHS, elige la configuración objetivo; la asignación húngara decide qué cámara va a cada lugar nuevo.
+`run.py` genera todas las tablas y figuras del informe; `app.py` es la aplicación web que resuelve cada escenario en vivo con el mismo código.
 
-## Correr
+## La aplicación en la web
+
+**<<URL>>**
+
+La aplicación corre en Streamlit Community Cloud desde la rama `main` de este repositorio, con los datos de `data/` (no descarga nada de OpenStreetMap). Si estuvo inactiva, tarda unos segundos en despertar.
+
+### Cómo se usa
+
+Los controles están en la barra lateral; con los valores por defecto se ve el caso base del informe (56 cámaras, 300 m aguas arriba, sin cobertura externa).
+
+- **Cámaras de la UOCT en la comuna**: las 56 del inventario, o solo las 43 en línea (entonces solo se reubican las que hoy transmiten).
+- **Radio de cobertura**: una cámara cubre los cruces semaforizados a esa distancia o menos, medida por la red vial (100 a 400 m).
+- **Sentido de la distancia**: aguas arriba (caso base: la cámara cubre los cruces desde donde se llega a ella respetando el sentido de las calles) o sin sentido (sensibilidad).
+- **Traslados permitidos (B)**: sin límite, o la mejor cobertura moviendo a lo más B cámaras.
+- **Cobertura exigida (α)**: se exige al menos α veces la cobertura máxima y, entre esas configuraciones, se elige la que mueve menos cámaras (α = 1: la cobertura máxima). No se usa si hay un límite de traslados.
+- **Cámaras municipales que la UOCT ya ve**: ninguna (caso base) o «vías estratégicas», que supone una cámara municipal en cada cruce de una vía troncal o primaria; aparece «ubicaciones reales» si existe `data/procesados/camaras_municipales.csv`.
+- **Aporte de una cámara municipal (φ)**: la fracción del peso de un cruce que cubre una cámara que la UOCT ve pero no controla (φ = 1: igual que una propia).
+- **Tope de tiempo del solver**: si HiGHS no prueba el óptimo antes, la app muestra la mejor solución que encontró y su gap.
+
+Arriba se ven la cobertura de hoy y la del plan (en % del peso total de los cruces), los traslados, el tiempo del solver y el gap. Debajo, el mapa (cruces, cámaras que se quedan, que se mueven, ubicaciones nuevas y una línea por traslado; al pasar el mouse sobre un punto se ven las calles del cruce) y la tabla de qué cámara va a dónde, con las calles de cada cruce y los metros por la red.
+
+### Comprobar que es el mismo código
+
+La aplicación muestra al pie el commit que está corriendo (y avisa si hay cambios sin commit). El zip de la entrega lleva ese mismo commit en su nombre (`UOCT-FPS-Grupo1-<commit>.zip`), y su carpeta `codigo/` es exactamente ese commit (`git archive`). Para comparar sin acceso al repositorio: el pie de la aplicación y el nombre del zip deben coincidir, y `unzip -z UOCT-FPS-Grupo1-<commit>.zip` muestra el hash completo del commit, que `git archive` guarda como comentario del zip. Con acceso al repositorio, también coincide con `git rev-parse --short HEAD`.
+
+La aplicación resuelve cada escenario en vivo con el mismo código de `run.py` (en 15 combinaciones probadas de la barra lateral, HiGHS llegó al óptimo en 10 s o menos), así que no guarda resultados precalculados.
+
+## Correr en local
+
+Con Python 3.12:
 
     python -m venv .venv
     .venv/Scripts/python -m pip install -r requirements.txt
     .venv/Scripts/python -m pytest
     .venv/Scripts/python run.py
+    .venv/Scripts/python -m streamlit run app.py
+
+`pytest` corre todas las pruebas, también la de la aplicación (que arranque sin red y que dé las cifras del caso base); las dos de `informe/sincronizar.py` se saltan hasta que `run.py` haya escrito `out/`. En Streamlit Community Cloud la aplicación se despliega con Python 3.12, que se elige al crearla (el repositorio no lo fija). `streamlit run app.py` abre la aplicación en `http://localhost:8501`. Las versiones de `requirements.txt` están fijadas: son las que se probaron.
 
 `run.py` escribe en `out/` (no va al repo):
 
@@ -44,13 +78,22 @@ El primer procesamiento del equipo, con su propia estructura (`scripts/`, `datos
 |---|---|
 | `uoct/datos.py` | Lee el inventario CCTV (hoja «RM») y filtra las cámaras de la comuna, en UTM 19S (EPSG:32719) |
 | `uoct/grafo.py` | Red para autos de OSM con 500 m de margen; F = intersecciones a ≤ 50 m de un semáforo; cada cámara a su cruce de F más cercano; `desde_centroides` lleva cruces ya consolidados (los de Martín) a la red |
-| `uoct/caso.py` | El caso de estudio armado una vez (red, F, cámaras corregidas, pesos), la vecindad N para un radio y un sentido, y los cruces ya cubiertos de cada escenario municipal |
+| `uoct/caso.py` | El caso de estudio armado una vez (red, F, cámaras corregidas, pesos), la vecindad N para un radio y un sentido, los cruces ya cubiertos de cada escenario municipal y `resolver`: un escenario de la aplicación de punta a punta (coberturas, traslados, tiempos, gap, plan con las calles y puntos del mapa) |
 | `uoct/georef.py` | Georreferencia por los nombres de las calles: lleva cada cámara al cruce donde se juntan las dos calles de su nombre |
 | `uoct/cobertura.py` | Distancias por la red (sin sentido, o dirigida aguas arriba), vecindades N_i para un radio R, pesos w_i, la cobertura f(X) y la cobertura previa (`cubiertos_por`, `troncales`, `descontar`) |
 | `uoct/modelo.py` | MCLP con p cámaras: voraz, exacto (Pyomo + HiGHS, con tope de tiempo, gap y optimalidad), lexicográfico en dos fases (con f ≥ α·f* en la segunda) y curva f*(B) |
 | `uoct/transicion.py` | Asignación húngara (qué cámara va a dónde) y voraz de a una cámara |
 | `uoct/observabilidad.py` | Cuántos flujos de tramo se deducen con las cámaras: red de conservación, tramos identificables (puentes), rango y voraz perezoso |
-| `uoct/salidas.py` | Tablas, mapas, gráficos y mapa HTML |
+| `uoct/mapa.py` | El mapa interactivo (folium) de `out/mapa.html` y de la aplicación |
+| `uoct/salidas.py` | Tablas, mapas y gráficos del informe, y `out/mapa.html` |
+| `app.py` | La aplicación web (Streamlit): solo dibuja lo que devuelve `caso.resolver` |
+| `empaquetar.py` | Arma el zip de la entrega |
+
+## El zip de la entrega
+
+    .venv/Scripts/python empaquetar.py "ruta/al/Informe Final.pdf"
+
+Exige que no haya cambios sin commit y deja en la raíz del repositorio `UOCT-FPS-Grupo1-<commit>.zip`, con `codigo/` (el commit exacto, sin `.venv`, `cache` ni `out`), el informe en PDF y este README. Si se cambia algo después, se hace commit y se vuelve a correr: el nombre del zip cambia con el commit.
 
 ## Parámetros (arriba de `run.py`)
 

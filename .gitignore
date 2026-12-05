@@ -4,3 +4,4 @@ out/
 cache/
 *.pyc
 preprocesamiento/resultados/*.graphml
+UOCT-FPS-*.zip
