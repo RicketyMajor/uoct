@@ -116,29 +116,37 @@ def test_cada_macro_coincide_con_su_celda(tmp_path):
 def test_estan_las_macros_nuevas_del_informe_final():
     """Los nombres de las macros que usa el texto del informe final: no se renombran."""
     nuevas = {"trasladosEtapaUno", "cobEtapaUno", "kmEtapaUno", "trasladosEtapaDos", "cobEtapaDos", "kmEtapaDos",
-              "trasladosEtapaTres", "cobEtapaTres", "sorteosAzar", "cobAzarMedia", "cobAzarInferior",
+              "crucesCubiertosEtapaUno", "sorteosAzar", "cobAzarMedia", "cobAzarInferior",
               "cobAzarSuperior", "sorteosSuperados", "pesoMedioConCamara", "pesoMedioSinCamara",
               "siniestrosMedioConCamara", "siniestrosMedioSinCamara", "criteriosRobustez", "capturaMinima",
               "capturaMaxima", "cobReinstalar", "crucesCubiertosHoy", "crucesCubiertosOptima",
-              "crucesCubiertosEtapaDos", "trasladosMismoCruce", "trasladosEfectivos", "rhoSiniestrosAgrupado",
-              "kmEtapaTres", "camarasRegion", "camarasConCoordenadas", "camarasRotuladas", "brechaVorazPuntos",
-              "cobHoyCero", "cobOptimaCero"}
+              "trasladosMismoCruce", "trasladosEfectivos", "rhoSiniestrosAgrupado", "camarasRegion", "camarasConCoordenadas", "camarasRotuladas", "brechaVorazPuntos",
+              "cobHoyCero", "cobOptimaCero", "trasladosReinstalar", "kmReinstalar", "crucesCubiertosReinstalar",
+              "capturaMinimaSecuencia", "capturaMaximaSecuencia"}
     assert nuevas <= set(s.CIFRAS)
+    # El plan tiene dos etapas (umbrales 0,5 y 0,25): las macros de una tercera ya no existen.
+    assert not {"trasladosEtapaTres", "cobEtapaTres", "kmEtapaTres", "crucesCubiertosEtapaDos"} & set(s.CIFRAS)
 
 
 @hay_out
 def test_las_etapas_coinciden_con_el_voraz_de_intercambio():
-    """Cada etapa de etapas.csv termina donde se detiene el voraz con su umbral (intercambio.csv), con la misma
-    cobertura aunque el húngaro reasigne qué cámara va a cada destino."""
+    """Cada etapa de etapas.csv termina donde se detiene el voraz con su umbral, que parte de la configuración
+    reinstalada (intercambio_reinstalada.csv), con la misma cobertura aunque el húngaro reasigne qué cámara va a
+    cada destino; y planes.csv da esa misma cobertura a la secuencia."""
     with open(OUT / "tablas" / "etapas.csv", encoding="utf-8", newline="") as f:
         etapas = list(csv.DictReader(f))
-    with open(OUT / "tablas" / "intercambio.csv", encoding="utf-8", newline="") as f:
+    with open(OUT / "tablas" / "intercambio_reinstalada.csv", encoding="utf-8", newline="") as f:
         inter = {r["delta %"]: r for r in csv.DictReader(f)}
+    with open(OUT / "tablas" / "planes.csv", encoding="utf-8", newline="") as f:
+        planes = {r["configuración"]: r for r in csv.DictReader(f)}
     assert [int(r["N.º"]) for r in etapas] == list(range(1, len(etapas) + 1))
-    for etapa, delta in (("1", "1"), ("2", "0,5"), ("3", "0,25")):
+    assert {r["etapa"] for r in etapas} <= {"1", "2"} and "Reinstalar y etapa tres" not in planes
+    for etapa, delta, nombre in (("1", "0,5", "uno"), ("2", "0,25", "dos")):
         hasta = [r for r in etapas if int(r["etapa"]) <= int(etapa)]
         assert len(hasta) == int(inter[delta]["traslados"])
-        assert float(hasta[-1]["cobertura al cerrar la etapa %"]) == pytest.approx(float(inter[delta]["f %"]))
+        assert float(planes[f"Reinstalar y etapa {nombre}"]["cobertura %"]) == pytest.approx(float(inter[delta]["f %"]))
+        if any(r["etapa"] == etapa for r in hasta):     # una etapa vacía no tiene fila que la cierre
+            assert float(hasta[-1]["cobertura al cerrar la etapa %"]) == pytest.approx(float(inter[delta]["f %"]))
         assert all(r["cobertura al cerrar la etapa %"] == "" for r in hasta[:-1] if r["etapa"] == etapa)
         assert all(float(r["aporte del paso del voraz (puntos)"]) >= float(delta.replace(",", ".")) for r in hasta
                    if r["etapa"] == etapa)

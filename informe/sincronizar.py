@@ -29,6 +29,9 @@ UNO = re.compile(r"56 cámaras|43 en línea")      # los MILP individuales del c
 CASO_56 = {"configuración": "56 cámaras"}
 SINI_REF = re.compile(r"Referencia .*")         # el MCLP con los siniestros de cada cruce como peso
 R300 = {"R": "300", "peso": "jerarquía", "distancia": "aguas arriba"}     # caso base en sensibilidad.csv
+# La secuencia recomendada en planes.csv: reinstalar las fuera de línea y después cada etapa (acumulado desde hoy)
+REIN = {"configuración": re.compile(r"Reinstalar las \d+ fuera de línea")}
+ETAPA = {n: {"configuración": f"Reinstalar y etapa {n}"} for n in ("uno", "dos")}
 
 CIFRAS = {
     # Situación actual e inventario
@@ -116,17 +119,19 @@ CIFRAS = {
     "cobIntercambio": ("intercambio.csv", {"delta %": "0"}, "f %", 1),
     "recuperacionLexicografica": ("recuperacion.csv", {"plan": "Lexicográfica"}, "solo trasladadas %", 1),
     "recuperacionBDiez": ("recuperacion.csv", {"plan": "Óptimo con B = 10"}, "solo trasladadas %", 1),
-    # Plan por etapas: el voraz de intercambio hasta un aporte de 1, 0,5 y 0,25 puntos; los km, con el húngaro
-    # dentro de cada etapa (etapas.csv), acumulados hasta cerrar la etapa
-    "trasladosEtapaUno": ("intercambio.csv", {"delta %": "1"}, "traslados", 0),
-    "cobEtapaUno": ("intercambio.csv", {"delta %": "1"}, "f %", 1),
-    "kmEtapaUno": ("etapas.csv", {"etapa": "1"}, "metros", 1, "km"),
-    "trasladosEtapaDos": ("intercambio.csv", {"delta %": "0,5"}, "traslados", 0),
-    "cobEtapaDos": ("intercambio.csv", {"delta %": "0,5"}, "f %", 1),
-    "kmEtapaDos": ("etapas.csv", {"etapa": re.compile(r"[12]")}, "metros", 1, "km"),
-    "trasladosEtapaTres": ("intercambio.csv", {"delta %": "0,25"}, "traslados", 0),
-    "cobEtapaTres": ("intercambio.csv", {"delta %": "0,25"}, "f %", 1),
-    "kmEtapaTres": ("etapas.csv", None, "metros", 1, "km"),
+    # Secuencia recomendada: reinstalar las fuera de línea y después el plan por etapas desde esa configuración
+    # (voraz de intercambio hasta un aporte de 0,5 y 0,25 puntos, y húngaro dentro de cada etapa). Los
+    # traslados y km de las etapas no cuentan los de la reinstalación y se acumulan hasta cerrar la etapa; la
+    # cobertura es la de la secuencia completa.
+    "trasladosReinstalar": ("planes.csv", REIN, "traslados", 0),
+    "kmReinstalar": ("planes.csv", REIN, "km por la red", 1),
+    "crucesCubiertosReinstalar": ("planes.csv", REIN, "cruces cubiertos", 0),
+    "trasladosEtapaUno": ("planes.csv", (ETAPA["uno"], REIN), "traslados", 0, "resta"),
+    "cobEtapaUno": ("planes.csv", ETAPA["uno"], "cobertura %", 1),
+    "kmEtapaUno": ("planes.csv", (ETAPA["uno"], REIN), "km por la red", 1, "resta"),
+    "trasladosEtapaDos": ("planes.csv", (ETAPA["dos"], REIN), "traslados", 0, "resta"),
+    "cobEtapaDos": ("planes.csv", ETAPA["dos"], "cobertura %", 1),
+    "kmEtapaDos": ("planes.csv", (ETAPA["dos"], REIN), "km por la red", 1, "resta"),
     # Validaciones del plan: línea base al azar, cruces con y sin cámara, reinstalación, robustez y cruces físicos
     "sorteosAzar": ("azar.csv", {"indicador": "Sorteos"}, "valor", 0),
     "cobAzarMedia": ("azar.csv", {"indicador": "Cobertura media (%)"}, "valor", 1),
@@ -139,13 +144,15 @@ CIFRAS = {
                                  "siniestros medios por cruce, 2020 a 2025", 1),
     "siniestrosMedioSinCamara": ("con_camara.csv", {"cruces de F": "sin cámara"},
                                  "siniestros medios por cruce, 2020 a 2025", 1),
-    "cobReinstalar": ("planes.csv", {"configuración": re.compile(r"Reinstalar las \d+ fuera de línea")}, "cobertura %", 1),
+    "cobReinstalar": ("planes.csv", REIN, "cobertura %", 1),
     "crucesCubiertosHoy": ("planes.csv", {"configuración": "Hoy"}, "cruces cubiertos", 0),
     "crucesCubiertosOptima": ("planes.csv", {"configuración": "Óptima (lexicográfica)"}, "cruces cubiertos", 0),
-    "crucesCubiertosEtapaDos": ("planes.csv", {"configuración": "Etapa dos"}, "cruces cubiertos", 0),
+    "crucesCubiertosEtapaUno": ("planes.csv", ETAPA["uno"], "cruces cubiertos", 0),
     "criteriosRobustez": ("robustez.csv", None, "criterio", 0, "filas"),
     "capturaMinima": ("robustez.csv", None, "ganancia capturada %", 0, "minimo"),
     "capturaMaxima": ("robustez.csv", None, "ganancia capturada %", 0, "maximo"),
+    "capturaMinimaSecuencia": ("robustez.csv", None, "ganancia capturada por la secuencia %", 0, "minimo"),
+    "capturaMaximaSecuencia": ("robustez.csv", None, "ganancia capturada por la secuencia %", 0, "maximo"),
     "crucesFisicos": ("cruces_fisicos.csv", {"indicador": re.compile(r"Cruces físicos \(nodos de F a ≤ \d+ m.*")},
                       "valor", 0),
     "trasladosMismoCruce": ("cruces_fisicos.csv",
