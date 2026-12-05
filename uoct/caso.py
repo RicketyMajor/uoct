@@ -10,9 +10,12 @@ from scipy.spatial import cKDTree
 from . import cobertura as cob
 from . import datos, georef, grafo, modelo, transicion
 
+PROCESADOS = Path(__file__).resolve().parent.parent / "data" / "procesados"
 # Ubicaciones de las cámaras municipales que ve la UOCT, si algún día se obtienen (columnas lat, lon).
-MUNICIPALES = Path(__file__).resolve().parent.parent / "data" / "procesados" / "camaras_municipales.csv"
-ESCENARIOS = ("ninguno", "vías estratégicas", "ubicaciones reales")
+MUNICIPALES = PROCESADOS / "camaras_municipales.csv"
+# Las cámaras del inventario que no entran al modelo (run.py las escribe); de ahí salen las de autopista.
+EXCLUIDAS = PROCESADOS / "camaras_excluidas.csv"
+ESCENARIOS = ("ninguno", "vías estratégicas", "ubicaciones reales", "autopistas")
 
 
 @dataclass
@@ -43,30 +46,48 @@ def vecindad(caso, R, dirigida=True):
     return cob.vecinos(cob.distancias(caso.G, caso.F, R, dirigida=dirigida), R)
 
 
+def en_cruces(caso, df, max_m=50):
+    """Cada fila de df (columnas lat y lon) a su cruce de F más cercano en línea recta: la lista de
+    nodos (None si el más cercano está a más de max_m) y la de metros hasta ese cruce."""
+    xy = gpd.GeoSeries(gpd.points_from_xy(df["lon"], df["lat"]), crs=4326).to_crs(caso.G.graph["crs"])
+    d, k = cKDTree([(caso.G.nodes[j]["x"], caso.G.nodes[j]["y"]) for j in caso.F]).query(np.c_[xy.x, xy.y])
+    return [caso.F[a] if m <= max_m else None for a, m in zip(k, d)], [float(m) for m in d]
+
+
 def municipales(caso, ruta=MUNICIPALES, max_m=50):
     """Cada cámara municipal del CSV a su cruce de F más cercano, si está a ≤ max_m."""
     ruta = Path(ruta)
     if not ruta.exists():
         raise ValueError(f"No existe {ruta.name}: el escenario «ubicaciones reales» necesita "
                          f"ese CSV con columnas lat y lon en {ruta.parent}")
-    df = pd.read_csv(ruta)
-    xy = gpd.GeoSeries(gpd.points_from_xy(df["lon"], df["lat"]), crs=4326).to_crs(caso.G.graph["crs"])
-    d, k = cKDTree([(caso.G.nodes[j]["x"], caso.G.nodes[j]["y"]) for j in caso.F]).query(np.c_[xy.x, xy.y])
-    return {caso.F[a] for a, m in zip(k, d) if m <= max_m}
+    return {n for n in en_cruces(caso, pd.read_csv(ruta), max_m)[0] if n is not None}
 
 
-def previos(caso, N, escenario, ruta=MUNICIPALES):
-    """Cruces que la UOCT ya ve por las cámaras municipales (KS, K4). Una cámara municipal cubre
+def leer_autopistas(ruta=EXCLUIDAS):
+    """Las cámaras del inventario que están dentro de la comuna sin rótulo de comuna: las de las
+    concesionarias (Autopista Central, trinchera de la Alameda, Túnel Costanera; supuesto S6). Las
+    dos rotuladas con una comuna vecina no son de autopista y no entran."""
+    df = pd.read_csv(ruta, encoding="utf-8-sig")
+    return df[df["motivo"].str.contains("autopista") & df["comuna"].isna()].reset_index(drop=True)
+
+
+def previos(caso, N, escenario, ruta=None, max_m=50):
+    """Cruces que la UOCT ya ve por cámaras que no son suyas (KS, K4). Una cámara externa cubre
     como cualquier cámara del modelo: los cruces a ≤ R de ella.
-    «ninguno»: sin cobertura externa (el caso base). «vías estratégicas»: una cámara en cada cruce
-    de F sobre una vía troncal o primaria, como dice el Oficio 38989/2026. «ubicaciones reales»:
-    las del CSV de las cámaras municipales."""
+    «ninguno»: sin cobertura externa (el caso base). «vías estratégicas»: una cámara municipal en
+    cada cruce de F sobre una vía troncal o primaria, como dice el Oficio 38989/2026. «ubicaciones
+    reales»: las del CSV de las cámaras municipales. «autopistas»: las cámaras de las concesionarias
+    dentro de la comuna, cada una en su cruce de F más cercano si está a ≤ max_m (miran la autopista,
+    no el cruce: es una cota superior). `ruta` cambia el CSV de los dos últimos."""
     if escenario == "ninguno":
         return set()
     if escenario == "vías estratégicas":
         return cob.cubiertos_por(N, cob.troncales(caso.G, caso.F))
     if escenario == "ubicaciones reales":
-        return cob.cubiertos_por(N, municipales(caso, ruta))
+        return cob.cubiertos_por(N, municipales(caso, ruta or MUNICIPALES, max_m))
+    if escenario == "autopistas":
+        nodos, _ = en_cruces(caso, leer_autopistas(ruta or EXCLUIDAS), max_m)
+        return cob.cubiertos_por(N, {n for n in nodos if n is not None})
     raise ValueError(f"Escenario desconocido: {escenario!r}; los posibles son {', '.join(ESCENARIOS)}")
 
 

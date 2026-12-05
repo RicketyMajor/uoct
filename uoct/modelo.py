@@ -92,5 +92,5 @@ def curva_B(N, w, F, p, C, Bmax, limite=None, info=None):
         curva.append((B, exacto(N, w, F, p, C, B, limite, infos[-1])[1]))
     if info is not None:
         info.update(segundos=sum(i["segundos"] for i in infos), gap=max(i["gap"] for i in infos),
-                    optimo=all(i["optimo"] for i in infos))
+                    optimo=all(i["optimo"] for i in infos), n=len(infos), max=max(i["segundos"] for i in infos))
     return curva

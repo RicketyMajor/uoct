@@ -2,7 +2,7 @@ import geopandas as gpd
 import pandas as pd
 import pytest
 
-from uoct.caso import Caso, previos, resolver, vecindad
+from uoct.caso import Caso, en_cruces, leer_autopistas, previos, resolver, vecindad
 
 from .test_georef import red_chica
 
@@ -36,6 +36,27 @@ def test_previos_con_ubicaciones_reales(tmp_path):
     pd.DataFrame({"lat": xy.y, "lon": xy.x}).to_csv(ruta, index=False)
     # la primera cae a 7 m del nodo 2, que cubre a los que están a ≤ 100 m; la segunda, a más de 400 m de F
     assert previos(c, N, "ubicaciones reales", ruta=ruta) == {1, 2, 3, 4}
+
+
+def test_previos_autopistas_solo_las_camaras_sin_rotulo_de_comuna(tmp_path):
+    c = caso_chico()
+    N = vecindad(c, 100)
+    xy = gpd.GeoSeries(gpd.points_from_xy([347105.0, 347000.0, 347200.0, 347000.0],
+                                          [6297005.0, 6297500.0, 6297100.0, 6297000.0]), crs=32719).to_crs(4326)
+    autopista = "dentro de la comuna sin el rótulo Santiago (autopista o vecina; S6)"
+    ruta = tmp_path / "camaras_excluidas.csv"
+    pd.DataFrame({"nombre": ["206- R5 TRINCHERA", "321 - TUNEL COSTANERA", "General Velásquez - Portales",
+                             "Bellavista - Arzobispo"],
+                  "comuna": [None, None, "Estacion Central", "Santiago"], "en_linea": [True, True, True, False],
+                  "lat": xy.y, "lon": xy.x,
+                  "motivo": [autopista, autopista, autopista, "rotulada Santiago, a más de 300 m de la comuna"]}
+                 ).to_csv(ruta, index=False, encoding="utf-8-sig")
+    au = leer_autopistas(ruta)
+    assert list(au["nombre"]) == ["206- R5 TRINCHERA", "321 - TUNEL COSTANERA"]   # ni la vecina ni la rotulada
+    nodos, metros = en_cruces(c, au)
+    assert nodos == [2, None] and metros[0] == pytest.approx(7.07, abs=0.01) and metros[1] > 400
+    # la primera, a 7 m del nodo 2, ve los cruces 1 a 4; la segunda está a más de 50 m de F
+    assert previos(c, N, "autopistas", ruta=ruta) == {1, 2, 3, 4}
 
 
 def test_resolver_da_coberturas_plan_con_calles_y_mapa():
