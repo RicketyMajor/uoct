@@ -39,7 +39,7 @@ CIFRAS = {
     "crucesDobles": ("control.csv", ({"indicador": "C (cámaras)"}, {"indicador": "Cruces con cámara"}),
                      "este prototipo", 0, "resta"),     # 56 cámaras en 54 cruces: 2 cruces con dos cámaras
     "paresCercanos": ("red.csv", {"indicador": "Pares de nodos de F a menos de 30 m entre sí"}, "valor", 0),
-    "largoMedianoTramo": ("red.csv", {"indicador": "Largo mediano de esas calles (m)"}, "valor", 0),
+    "largoMedianoTramo": ("red.csv", {"indicador": "Largo mediano de esos tramos (m)"}, "valor", 0),
     "excluidasAutopista": ("procesados/camaras_excluidas.csv", {"motivo": re.compile(r".*autopista.*"), "comuna": ""},
                            "nombre", 0, "filas"),
     "excluidasVecinas": ("procesados/camaras_excluidas.csv", {"motivo": re.compile(r".*autopista.*"),

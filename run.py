@@ -18,7 +18,7 @@ from shapely.geometry import Point
 
 from uoct import caso as cs
 from uoct import cobertura as cob
-from uoct import datos, figuras_informe, grafo, modelo, salidas, transicion
+from uoct import datos, figuras_informe, georef, grafo, modelo, salidas, transicion
 from uoct import observabilidad as obs
 from uoct import siniestros as sn
 
@@ -264,8 +264,8 @@ def main():
     ajenas = int((dentro_pol.to_numpy() & (inv["comuna"].fillna("") != "Santiago").to_numpy()).sum())
     pares_F = len(cKDTree([(G.nodes[j]["x"], G.nodes[j]["y"]) for j in F]).query_pairs(30))
     red = pd.DataFrame({"indicador": ["Nodos (con 500 m de margen)", "Arcos dirigidos (con margen)",
-                                      "Calles dentro de la comuna (sin sentido, los dos extremos dentro)",
-                                      "Largo mediano de esas calles (m)",
+                                      "Tramos dentro de la comuna (sin sentido, los dos extremos dentro)",
+                                      "Largo mediano de esos tramos (m)",
                                       "Pares de nodos de F a menos de 30 m entre sí",
                                       "Cámaras a más de 30 m de su cruce", "Distancia máxima cámara-cruce (m)",
                                       "Cámaras dentro de la comuna sin rótulo «Santiago» (no se usan)"],
@@ -396,6 +396,11 @@ def main():
     plan = medir("Asignación húngara (qué cámara va a dónde)", f"{len(Xl - set(C))} traslados de la lexicográfica",
                  transicion.hungaro, G, transicion.por_mover(C, Xl), sorted(Xl - set(C)))
     salidas.tabla(pd.DataFrame(plan, columns=["desde (nodo)", "hasta (nodo)", "metros"]), tablas, "traslados")
+    # El mismo plan con las calles de cada cruce, como en la app: es la tabla del informe (Anexo C).
+    nombres = georef.nombres_por_nodo(G)
+    salidas.tabla(pd.DataFrame([(cs.calles(nombres, o), cs.calles(nombres, d), m) for o, d, m in plan],
+                               columns=["desde (calles del cruce)", "hasta (calles del cruce)", "metros"]),
+                  tablas, "traslados_calles", decimales=0, formato=r">{\raggedright\arraybackslash}p{6.6cm}>{\raggedright\arraybackslash}p{6.6cm}r")
     inter = medir("Voraz de intercambio", f"δ ∈ {{{'; '.join(coma(x) for x in DELTAS)}}} %, {len(C)} cámaras",
                   lambda: {pct: transicion.voraz_intercambio(N, w, F, C, pct / 100 * total) for pct in DELTAS})
     salidas.tabla(pd.DataFrame([{"delta %": coma(k), "traslados": len(v) - 1, "f %": 100 * v[-1][-1] / total}

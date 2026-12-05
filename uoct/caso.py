@@ -63,6 +63,12 @@ def municipales(caso, ruta=MUNICIPALES, max_m=50):
     return {n for n in en_cruces(caso, pd.read_csv(ruta), max_m)[0] if n is not None}
 
 
+def calles(nombres, n):
+    """Las calles de un cruce (nombres de georef.nombres_por_nodo), como las muestran la app y el plan de
+    traslados del informe."""
+    return " / ".join(sorted(nombres[n])) if n in nombres else "sin nombre en OSM"
+
+
 def leer_autopistas(ruta=EXCLUIDAS):
     """Las cámaras del inventario que están dentro de la comuna sin rótulo de comuna: las de las
     concesionarias (Autopista Central, trinchera de la Alameda, Túnel Costanera; supuesto S6). Las
@@ -119,10 +125,6 @@ def resolver(caso, solo_en_linea=False, R=300, dirigida=True, alfa=1.0, escenari
     nuevas = sorted(X - set(C))
     plan = transicion.hungaro(caso.G, transicion.por_mover(C, X), nuevas) if nuevas else []
     nombres = georef.nombres_por_nodo(caso.G)
-
-    def calles(n):
-        return " / ".join(sorted(nombres[n])) if n in nombres else "sin nombre en OSM"
-
     ll = _latlon(caso.G, caso.F)
     capas = [("Cruce semaforizado", caso.F), ("Cruce ya visto por cámaras municipales", sorted(prev)),
              ("Cámara que se queda", sorted(set(C) & X)), ("Cámara que se mueve", sorted(set(C) - X)),
@@ -136,7 +138,7 @@ def resolver(caso, solo_en_linea=False, R=300, dirigida=True, alfa=1.0, escenari
             "segundos": sum(i["segundos"] for i in infos),
             "gap": max(i["gap"] for i in infos),
             "optimo": all(i["optimo"] for i in infos),
-            "plan": pd.DataFrame([(calles(o), calles(d), m) for o, d, m in plan], columns=["desde", "hasta", "metros"]),
-            "puntos": pd.DataFrame([(capa, *ll[n], calles(n)) for capa, nodos in capas for n in nodos],
+            "plan": pd.DataFrame([(calles(nombres, o), calles(nombres, d), m) for o, d, m in plan], columns=["desde", "hasta", "metros"]),
+            "puntos": pd.DataFrame([(capa, *ll[n], calles(nombres, n)) for capa, nodos in capas for n in nodos],
                                    columns=["capa", "lat", "lon", "calles"]),
             "flechas": pd.DataFrame([(*ll[o], *ll[d]) for o, d, _ in plan], columns=["lat0", "lon0", "lat1", "lon1"])}
