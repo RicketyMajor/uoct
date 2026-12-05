@@ -12,7 +12,7 @@ Para agregar o cambiar una cifra, solo se toca CIFRAS. Cada entrada es
 - filtro: {columna: valor} elige las filas cuyo valor es igual (o calza con re.compile(...));
   None toma todas las filas.
 - operación: "celda" (por omisión: el filtro debe dejar una sola fila), "suma", "km" (suma / 1000),
-  "maximo", "minimo", "filas" (cuántas filas calzan), "texto" (la celda tal cual, sin decimales) o
+  "minutos" (suma / 60), "maximo", "minimo", "filas" (cuántas filas calzan), "texto" (la celda tal cual), "fecha" (ISO a «4 de diciembre de 2026») o
   "resta": el filtro es un par (fila 1, fila 2) y la columna, una o un par (columna 1, columna 2);
   da celda 1 − celda 2.
 Los números van con coma decimal y punto de miles, redondeados a los decimales declarados.
@@ -27,6 +27,7 @@ OUT = RAIZ / "out"
 
 UNO = re.compile(r"56 cámaras|43 en línea")      # los MILP individuales del caso base
 CASO_56 = {"configuración": "56 cámaras"}
+SINI_REF = re.compile(r"Referencia .*")         # el MCLP con los siniestros de cada cruce como peso
 R300 = {"R": "300", "peso": "jerarquía", "distancia": "aguas arriba"}     # caso base en sensibilidad.csv
 
 CIFRAS = {
@@ -77,7 +78,12 @@ CIFRAS = {
     "cobHoyDoscientos": ("sensibilidad.csv", {**R300, "R": "200"}, "f(C) %", 1),
     "cobHoyCuatrocientos": ("sensibilidad.csv", {**R300, "R": "400"}, "f(C) %", 1),
     "cobHoyUniforme": ("sensibilidad.csv", {**R300, "peso": "uniforme"}, "f(C) %", 1),
+    "cobOptimaUniforme": ("sensibilidad.csv", {**R300, "peso": "uniforme"}, "exacto %", 1),
+    "cobOptimaDoscientos": ("sensibilidad.csv", {**R300, "R": "200"}, "exacto %", 1),
+    "cobOptimaCuatrocientos": ("sensibilidad.csv", {**R300, "R": "400"}, "exacto %", 1),
+    "brechaVoraz": ("sensibilidad.csv", R300, "brecha voraz %", 1),
     "seQuedan": ("alfa.csv", {"cámaras": "56 cámaras", "α": "1"}, "se quedan", 0),
+    "segundosSegundaFase": ("alfa.csv", {"cámaras": "56 cámaras", "α": "1"}, "segundos 2.ª fase", 2),
     # Sensibilidad α: f ≥ α·f* en la 2.ª fase
     "cobAlfaNoventaYNueve": ("alfa.csv", {"cámaras": "56 cámaras", "α": "0,99"}, "f %", 1),
     "trasladosAlfaNoventaYNueve": ("alfa.csv", {"cámaras": "56 cámaras", "α": "0,99"}, "traslados", 0),
@@ -113,6 +119,81 @@ CIFRAS = {
     "cobHoyUno": ("previos.csv", {"escenario": "vías estratégicas", "φ": "1"}, "f(actual) %", 1),
     "cobOptimaUno": ("previos.csv", {"escenario": "vías estratégicas", "φ": "1"}, "óptimo %", 1),
     "trasladosUno": ("previos.csv", {"escenario": "vías estratégicas", "φ": "1"}, "traslados", 0),
+    "camarasVistasMedio": ("previos.csv", {"escenario": "vías estratégicas", "φ": "0,5"}, "cámaras en cruces ya vistos",
+                           0),
+    "seTrasladanMedio": ("previos.csv", {"escenario": "vías estratégicas", "φ": "0,5"}, "de esas, se trasladan", 0),
+    "seTrasladanUno": ("previos.csv", {"escenario": "vías estratégicas", "φ": "1"}, "de esas, se trasladan", 0),
+    # Cobertura previa de las cámaras de autopista dentro de la comuna (K4, escenario «autopistas», cota superior)
+    "camarasAutopista": ("autopistas.csv", {"indicador": "Cámaras de autopista dentro de la comuna (sin rótulo de comuna)"},
+                         "valor", 0),
+    "camarasAutopistaEnLinea": ("autopistas.csv", {"indicador": "De ellas, en línea"}, "valor", 0),
+    "autopistaCercanas": ("autopistas.csv", {"indicador": re.compile(r"A ≤ \d+ m de un cruce de F")}, "valor", 0),
+    "autopistaCruces": ("autopistas.csv", {"indicador": "Cruces de F donde quedan"}, "valor", 0),
+    "autopistaMetrosMediana": ("autopistas.csv", {"indicador": "Distancia mediana al cruce de F más cercano (m)"},
+                               "valor", 0),
+    "previosCrucesAutopista": ("previos.csv", {"escenario": "autopistas", "φ": "0,5"}, "cruces ya cubiertos", 0),
+    "cobExternaAutopistaMedio": ("previos.csv", {"escenario": "autopistas", "φ": "0,5"}, "cobertura externa %", 1),
+    "cobHoyAutopistaMedio": ("previos.csv", {"escenario": "autopistas", "φ": "0,5"}, "f(actual) %", 1),
+    "cobOptimaAutopistaMedio": ("previos.csv", {"escenario": "autopistas", "φ": "0,5"}, "óptimo %", 1),
+    "trasladosAutopistaMedio": ("previos.csv", {"escenario": "autopistas", "φ": "0,5"}, "traslados", 0),
+    "cobExternaAutopistaUno": ("previos.csv", {"escenario": "autopistas", "φ": "1"}, "cobertura externa %", 1),
+    "cobHoyAutopistaUno": ("previos.csv", {"escenario": "autopistas", "φ": "1"}, "f(actual) %", 1),
+    "cobOptimaAutopistaUno": ("previos.csv", {"escenario": "autopistas", "φ": "1"}, "óptimo %", 1),
+    "trasladosAutopistaUno": ("previos.csv", {"escenario": "autopistas", "φ": "1"}, "traslados", 0),
+    # Siniestros de CONASET (A5 y A8): el conjunto, la cobertura de siniestros y la correlación con el peso
+    "siniestrosFechaConsulta": ("siniestros_datos.csv", {"indicador": "Fecha de consulta"}, "valor", 0, "fecha"),
+    "siniestrosFSinCubrir": ("siniestros_hoy.csv", {"lugar": "En cruces semaforizados sin cobertura"}, "siniestros", 0),
+    "siniestrosFSinCubrirPct": ("siniestros_hoy.csv", {"lugar": "En cruces semaforizados sin cobertura"},
+                                "% de la comuna", 1),
+    "siniestrosFueraF": ("siniestros_hoy.csv", {"lugar": re.compile(r"A más de \d+ m de un cruce semaforizado")},
+                         "siniestros", 0),
+    "siniestrosFueraFPct": ("siniestros_hoy.csv", {"lugar": re.compile(r"A más de \d+ m de un cruce semaforizado")},
+                            "% de la comuna", 1),
+    "siniestrosNoCubiertosPct": ("siniestros_hoy.csv", ({"lugar": "Total en la comuna"},
+                                                         {"lugar": re.compile(r"En cruces cubiertos por las \d+ cámaras")}),
+                                 "% de la comuna", 1, "resta"),
+    "siniestrosDescargados": ("siniestros_datos.csv", {"indicador": "Registros descargados (envolvente de la comuna)"},
+                              "valor", 0),
+    "siniestrosComuna": ("siniestros_datos.csv", {"indicador": "Siniestros dentro de la comuna, 2020 a 2025"}, "valor", 0),
+    "anioReciente": ("siniestros_datos.csv", {"indicador": re.compile(r"Año que se separa.*")}, "valor", 0, "texto"),
+    "siniestrosReciente": ("siniestros_datos.csv", {"indicador": re.compile(r"De ellos, en \d{4}")}, "valor", 0),
+    "siniestrosVictimas": ("siniestros_datos.csv", {"indicador": "Con lesionados o fallecidos"}, "valor", 0),
+    "siniestrosEnF": ("siniestros_datos.csv", {"indicador": re.compile(r"Asignados a un cruce de F \(a ≤ \d+ m\)")},
+                      "valor", 0),
+    "siniestrosEnFPct": ("siniestros_datos.csv", {"indicador": "Asignados a un cruce de F (%)"}, "valor", 1),
+    "siniestrosSemaforo": ("siniestros_datos.csv",
+                           {"indicador": "Anotados por CONASET en un cruce con semáforo funcionando"}, "valor", 0),
+    "siniestrosSemaforoEnFPct": ("siniestros_datos.csv",
+                                 {"indicador": "De los anotados en un cruce con semáforo, asignados a F (%)"}, "valor", 1),
+    "siniestrosEnFSemaforoPct": ("siniestros_datos.csv",
+                                 {"indicador": "De los asignados a F, anotados en un cruce con semáforo (%)"}, "valor", 1),
+    "crucesConSiniestros": ("siniestros_datos.csv", {"indicador": "Cruces de F con al menos un siniestro"}, "valor", 0),
+    "siniestrosMaxCruce": ("siniestros_datos.csv", {"indicador": "Máximo de siniestros en un cruce"}, "valor", 0),
+    "siniestrosHoyCubiertos": ("siniestros.csv", {"configuración": "Hoy, 56 cámaras"}, "siniestros cubiertos", 0),
+    "siniestrosOptimaCubiertos": ("siniestros.csv", {"configuración": "Óptima, 56 cámaras"}, "siniestros cubiertos", 0),
+    "siniestrosHoyPct": ("siniestros.csv", {"configuración": "Hoy, 56 cámaras"}, "% de la comuna", 1),
+    "siniestrosOptimaPct": ("siniestros.csv", {"configuración": "Óptima, 56 cámaras"}, "% de la comuna", 1),
+    "siniestrosHoyCuarentaYTresPct": ("siniestros.csv", {"configuración": "Hoy, 43 en línea"}, "% de la comuna", 1),
+    "siniestrosOptimaCuarentaYTresPct": ("siniestros.csv", {"configuración": "Óptima, 43 en línea"}, "% de la comuna", 1),
+    "siniestrosReferenciaPct": ("siniestros.csv", {"configuración": SINI_REF}, "% de la comuna", 1),
+    "siniestrosHoyEnFCubiertosPct": ("siniestros.csv", {"configuración": "Hoy, 56 cámaras"}, "% de los asignados a F", 1),
+    "siniestrosOptimaEnFCubiertosPct": ("siniestros.csv", {"configuración": "Óptima, 56 cámaras"}, "% de los asignados a F", 1),
+    "siniestrosReferenciaEnFCubiertosPct": ("siniestros.csv", {"configuración": SINI_REF}, "% de los asignados a F", 1),
+    "siniestrosHoyRecientePct": ("siniestros.csv", {"configuración": "Hoy, 56 cámaras"}, "% de la comuna, 2024", 1),
+    "siniestrosOptimaRecientePct": ("siniestros.csv", {"configuración": "Óptima, 56 cámaras"}, "% de la comuna, 2024", 1),
+    "siniestrosHoyRedPct": ("siniestros.csv", {"configuración": "Hoy, 56 cámaras"}, "% de la comuna, por la red", 1),
+    "siniestrosOptimaRedPct": ("siniestros.csv", {"configuración": "Óptima, 56 cámaras"}, "% de la comuna, por la red", 1),
+    "cobReferenciaSiniestros": ("siniestros.csv", {"configuración": SINI_REF}, "cobertura %", 1),
+    "rhoSiniestros": ("siniestros_correlacion.csv", {"siniestros": "todos, 2020 a 2025"}, "ρ de Spearman", 2),
+    "pSiniestros": ("siniestros_correlacion.csv", {"siniestros": "todos, 2020 a 2025"}, "p-valor", 0, "texto"),
+    "rhoSiniestrosReciente": ("siniestros_correlacion.csv", {"siniestros": re.compile(r"todos, \d{4}")},
+                              "ρ de Spearman", 2),
+    "pSiniestrosReciente": ("siniestros_correlacion.csv", {"siniestros": re.compile(r"todos, \d{4}")}, "p-valor", 0,
+                            "texto"),
+    "rhoSiniestrosVictimas": ("siniestros_correlacion.csv", {"siniestros": "con lesionados o fallecidos, 2020 a 2025"},
+                              "ρ de Spearman", 2),
+    "pSiniestrosVictimas": ("siniestros_correlacion.csv", {"siniestros": "con lesionados o fallecidos, 2020 a 2025"},
+                            "p-valor", 0, "texto"),
     # Sensibilidad: sin sentido de tránsito y cruces consolidados
     "cobHoySinSentido": ("sensibilidad.csv", {"R": "300", "peso": "jerarquía", "distancia": "sin sentido"},
                          "f(C) %", 1),
@@ -133,11 +214,11 @@ CIFRAS = {
     "milpMasLento": ("tiempos.csv", {"configuración": UNO, "óptimo": "sí"}, "segundos", 2, "maximo"),
     "gapMaximo": ("tiempos.csv", {"óptimo": "sí"}, "gap %", 2, "maximo"),
     "milpsNoOptimos": ("tiempos.csv", {"óptimo": "no"}, "segundos", 0, "filas"),
-    "tiempoCarga": ("tiempos.csv", {"procedimiento": "Carga del caso: red, F, cámaras y georreferencia por calles"},
+    "tiempoCarga": ("tiempos.csv", {"procedimiento": "Carga del caso (red, F, cámaras y georreferencia por calles)"},
                     "segundos", 1),
     "tiempoSensibilidad": ("tiempos.csv", {"procedimiento": "MCLP exacto y lexicográfica (sensibilidad)"},
                            "segundos", 1),
-    "tiempoCurvaB": ("tiempos.csv", {"procedimiento": "Curva f*(B): un MCLP con a lo más B traslados por cada B"},
+    "tiempoCurvaB": ("tiempos.csv", {"procedimiento": "Curva f*(B), un MCLP con a lo más B traslados por cada B"},
                      "segundos", 1),
     "tiempoHungaro": ("tiempos.csv", {"procedimiento": "Asignación húngara (qué cámara va a dónde)",
                                       "configuración": "51 traslados de la lexicográfica"}, "segundos", 1),
@@ -146,10 +227,26 @@ CIFRAS = {
     "versionHighs": ("tiempos_maquina.csv", {"dato": "HiGHS (highspy)"}, "valor", 0, "texto"),
     "versionPyomo": ("tiempos_maquina.csv", {"dato": "Pyomo"}, "valor", 0, "texto"),
     "versionPython": ("tiempos_maquina.csv", {"dato": "Python"}, "valor", 0, "texto"),
+    "milpsTotal": ("tiempos_fases.csv", {"fase": "Total de run.py"}, "MILP resueltos", 0),
+    "milpsSensibilidad": ("tiempos_fases.csv", {"fase": re.compile(r"Sensibilidad y escenarios.*")}, "MILP resueltos", 0),
+    "variablesBinarias": ("tiempos_maquina.csv", {"dato": "MILP del caso base: variables binarias x"}, "valor", 0),
+    "variablesContinuas": ("tiempos_maquina.csv", {"dato": "MILP del caso base: variables continuas y"}, "valor", 0),
+    "restriccionesMILP": ("tiempos_maquina.csv", {"dato": "MILP del caso base: restricciones"}, "valor", 0),
+    "procesador": ("tiempos_maquina.csv", {"dato": "procesador"}, "valor", 0, "texto"),
+    "nucleos": ("tiempos_maquina.csv", {"dato": "núcleos"}, "valor", 0, "texto"),
+    "memoriaRAM": ("tiempos_maquina.csv", {"dato": "memoria RAM (GB)"}, "valor", 0, "texto"),
+    "milpMasLentoTotal": ("tiempos.csv", {"óptimo": "sí"}, "máx. por MILP (s)", 2, "maximo"),
+    "nodosConsolidados": ("sensibilidad_F.csv", {"F": "527 cruces consolidados", "peso": "jerarquía"}, "|F|", 0),
+    "brechaMedio": ("previos.csv", ({"escenario": "vías estratégicas", "φ": "0,5"},
+                                    {"escenario": "vías estratégicas", "φ": "0,5"}), ("óptimo %", "f(actual) %"), 0,
+                    "resta"),
+    "tiempoTotalRun": ("tiempos_maquina.csv", {"dato": "tiempo total de run.py (s)"}, "valor", 0),
+    "tiempoTotalRunMinutos": ("tiempos_maquina.csv", {"dato": "tiempo total de run.py (s)"}, "valor", 1, "minutos"),
 }
 
 ESPECIALES = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_",
-              "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
+              "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}",
+              "<": r"\textless{}", ">": r"\textgreater{}"}
 
 
 def formato(x, decimales):
@@ -160,6 +257,16 @@ def formato(x, decimales):
 
 def escapar(texto):
     return "".join(ESPECIALES.get(c, c) for c in texto)
+
+
+MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+         "noviembre", "diciembre"]
+
+
+def fecha(iso):
+    """'2026-12-04' → '4 de diciembre de 2026'."""
+    anio, mes, dia = (int(x) for x in iso.split("-"))
+    return f"{dia} de {MESES[mes - 1]} de {anio}"
 
 
 def calza(fila, filtro):
@@ -198,12 +305,14 @@ def valor(tablas, nombre, regla):
         return formato(len(filas), 0)
     if not filas:
         raise ValueError(f"\\{nombre}: ninguna fila de {archivo} calza con {filtro}")
-    if operacion in ("celda", "texto") and len(filas) != 1:
+    if operacion in ("celda", "texto", "fecha") and len(filas) != 1:
         raise ValueError(f"\\{nombre}: {len(filas)} filas de {archivo} calzan con {filtro}; debe ser una")
     if operacion == "texto":
         return escapar(filas[0][columna])
+    if operacion == "fecha":
+        return fecha(filas[0][columna])
     numeros = [float(f[columna].replace(",", ".")) for f in filas]
-    x = {"celda": lambda v: v[0], "suma": sum, "km": lambda v: sum(v) / 1000,
+    x = {"celda": lambda v: v[0], "suma": sum, "km": lambda v: sum(v) / 1000, "minutos": lambda v: sum(v) / 60,
          "maximo": max, "minimo": min}[operacion](numeros)
     return formato(x, decimales)
 
@@ -223,7 +332,9 @@ def main(destino, origen=OUT):
     archivos = sorted({regla[0] for regla in CIFRAS.values()})
     faltan = [str(ruta_csv(origen, a)) for a in archivos if not ruta_csv(origen, a).is_file()]
     if faltan:
-        raise FileNotFoundError(f"faltan: {', '.join(faltan)} (correr run.py)")
+        pista = (" Las de siniestros necesitan los datos de CONASET: python preprocesamiento/descargar_siniestros.py"
+                 if any(Path(f).name.startswith("siniestros") for f in faltan) else "")
+        raise FileNotFoundError(f"faltan: {', '.join(faltan)} (correr run.py).{pista}")
     tablas = {a: leer(ruta_csv(origen, a)) for a in archivos}
     lineas = ["% Generado por informe/sincronizar.py desde out/tablas/ y data/procesados/: no editar a mano.", ""]
     lineas += [f"\\newcommand{{\\{n}}}{{{valor(tablas, n, r)}}}" for n, r in CIFRAS.items()]

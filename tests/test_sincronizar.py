@@ -9,12 +9,13 @@ from informe import sincronizar as s
 
 RAIZ = Path(__file__).resolve().parents[1]
 OUT = RAIZ / "out"
-hay_out = pytest.mark.skipif(not (OUT / "tablas").is_dir(), reason="falta out/: correr run.py antes")
+hay_out = pytest.mark.skipif(not (OUT / "tablas" / "siniestros.csv").is_file(),
+                             reason="falta out/ completo: bajar los siniestros (preprocesamiento/) y correr run.py")
 
 
 def leer_macros(ruta):
     texto = ruta.read_text(encoding="utf-8")
-    return dict(re.findall(r"\\newcommand\{\\([A-Za-z]+)\}\{([^}]*)\}", texto))
+    return dict(re.findall(r"\\newcommand\{\\([A-Za-z]+)\}\{((?:[^{}]|\{[^{}]*\})*)\}", texto))
 
 
 def numero(texto):
@@ -53,11 +54,17 @@ def esperado(archivo, filtro, columna, operacion):
     if operacion == "texto":
         assert len(filas) == 1
         return filas[0][columna]
+    if operacion == "fecha":
+        assert len(filas) == 1
+        anio, mes, dia = filas[0][columna].split("-")
+        meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+                 "octubre", "noviembre", "diciembre"]
+        return f"{int(dia)} de {meses[int(mes) - 1]} de {anio}"
     valores = [float(r[columna].replace(",", ".")) for r in filas]
     if operacion == "celda":
         assert len(valores) == 1, f"{archivo}: el filtro {filtro} debe dar una sola fila"
         return valores[0]
-    return {"suma": sum(valores), "km": sum(valores) / 1000, "maximo": max(valores),
+    return {"suma": sum(valores), "km": sum(valores) / 1000, "minutos": sum(valores) / 60, "maximo": max(valores),
             "minimo": min(valores)}[operacion]
 
 
@@ -78,6 +85,15 @@ def test_resta_entre_dos_celdas_de_filas_o_columnas_distintas(tmp_path):
     assert s.valor(tablas, "cesion", ("a.csv", ({"plan": "x"}, {"plan": "y"}), "f %", 1, "resta")) == "0,7"
 
 
+def test_minutos_y_texto_con_signo_menor(tmp_path):
+    ruta = tmp_path / "b.csv"
+    ruta.write_text('dato,valor,p\nt,162,"< 0,001"\n', encoding="utf-8")
+    tablas = {"b.csv": s.leer(ruta)}
+    assert s.valor(tablas, "t", ("b.csv", {"dato": "t"}, "valor", 1, "minutos")) == "2,7"
+    assert s.valor(tablas, "p", ("b.csv", {"dato": "t"}, "p", 0, "texto")) == r"\textless{} 0,001"
+    assert s.fecha("2026-12-04") == "4 de diciembre de 2026"
+
+
 @hay_out
 def test_cada_macro_coincide_con_su_celda(tmp_path):
     s.main(tmp_path, OUT)
@@ -87,8 +103,8 @@ def test_cada_macro_coincide_con_su_celda(tmp_path):
         archivo, filtro, columna, decimales, *resto = regla
         operacion = resto[0] if resto else "celda"
         valor = esperado(archivo, filtro, columna, operacion)
-        if operacion == "texto":
-            assert macros[nombre] == valor, nombre
+        if operacion in ("texto", "fecha"):
+            assert macros[nombre].replace(r"\textless{}", "<") == valor, nombre
             continue
         if decimales:
             assert re.fullmatch(r"[\d.]+,\d{%d}" % decimales, macros[nombre]), (nombre, macros[nombre])
