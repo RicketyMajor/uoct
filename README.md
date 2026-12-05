@@ -6,7 +6,7 @@ Un modelo de cobertura máxima (MCLP) sobre los cruces semaforizados de la comun
 
 ## La aplicación en la web
 
-**<<URL>>**
+**https://uoct-camaras-santiago.streamlit.app**
 
 La aplicación corre en Streamlit Community Cloud desde la rama `main` de este repositorio, con los datos de `data/` (no descarga nada de OpenStreetMap). Si estuvo inactiva, tarda unos segundos en despertar.
 
@@ -37,16 +37,18 @@ Con Python 3.12:
 
     python -m venv .venv
     .venv/Scripts/python -m pip install -r requirements.txt
+    .venv/Scripts/python preprocesamiento/descargar_siniestros.py
     .venv/Scripts/python -m pytest
     .venv/Scripts/python run.py
+    .venv/Scripts/python informe/sincronizar.py "ruta/a/informe_final"
     .venv/Scripts/python -m streamlit run app.py
 
-`pytest` corre todas las pruebas, también la de la aplicación (que arranque sin red y que dé las cifras del caso base); las dos de `informe/sincronizar.py` se saltan hasta que `run.py` haya escrito `out/`. En Streamlit Community Cloud la aplicación se despliega con Python 3.12, que se elige al crearla (el repositorio no lo fija). `streamlit run app.py` abre la aplicación en `http://localhost:8501`. Las versiones de `requirements.txt` están fijadas: son las que se probaron.
+La descarga de los siniestros (ver «Siniestros de CONASET», abajo) se hace una vez; sin ella `run.py` corre igual, lo avisa en una línea y no escribe las tablas de siniestros, pero el informe las necesita. `pytest` corre todas las pruebas, también la de la aplicación (que arranque sin red y que dé las cifras del caso base); las dos de `informe/sincronizar.py` que leen `out/` se saltan hasta que `run.py` lo haya escrito con los siniestros. En Streamlit Community Cloud la aplicación se despliega con Python 3.12, que se elige al crearla (el repositorio no lo fija). `streamlit run app.py` abre la aplicación en `http://localhost:8501`. Las versiones de `requirements.txt` están fijadas: son las que se probaron.
 
 `run.py` escribe en `out/` (no va al repo):
 
-- `tablas/` — cada tabla en `.csv` y en `.tex` (para `\input` en el informe): `control` (contraste con el Estado del proyecto), `sensibilidad` (radio, peso y sentido: aguas arriba, el caso base, y sin sentido, la sensibilidad), `curva` (cobertura óptima con a lo más B traslados), `traslados` (plan de la transición lexicográfica), `traslados_B10` (plan con 10 traslados), `intercambio` (voraz de a una cámara según el umbral δ), `red_observabilidad` (tramos, nodos y rango completo de las dos variantes), `observabilidad` (cuánto se deduce con cada configuración, con y sin centroides), `curva_observabilidad` (rango del voraz de observabilidad según las cámaras), `sensibilidad_F` (el caso base frente a los cruces consolidados de Martín), `georreferencia` y `georreferencia_corregidas` (cámaras cuyo cruce coincide, se corrige o no calza con los nombres de sus calles), `escenario_43` (las 56 cámaras frente a solo las 43 en línea: actual, voraz, óptimo, traslados, segundos y gap), `alfa` (traslados mínimos exigiendo f ≥ α·f*, con α = 1; 0,99; 0,95 y 0,85, para 56 y 43 cámaras), `previos` (cobertura previa de las cámaras municipales: escenarios «ninguno» y «vías estratégicas» con φ = 0,5 y 1; `previos_camaras.csv` lista los cruces ya vistos de donde sale una cámara), `tiempos` (segundos de cada procedimiento y, en los MILP, el gap y si se probó el óptimo) y `tiempos_maquina` (procesador y versiones).
-- `figuras/` — `estado.png`, `transicion.png`, `transicion_B10.png`, `curva.png`, `sensibilidad.png`, `curva_observabilidad.png`, `observabilidad_actual.png` y `observabilidad_voraz.png` (tramos medidos, deducidos y sin información).
+- `tablas/` — cada tabla en `.csv` y en `.tex` (para `\input` en el informe): `control` (contraste con el Estado del proyecto), `sensibilidad` (radio, peso y sentido: aguas arriba, el caso base, y sin sentido, la sensibilidad), `curva` (cobertura óptima con a lo más B traslados), `traslados` (plan de la transición lexicográfica), `traslados_B10` (plan con 10 traslados), `intercambio` (voraz de a una cámara según el umbral δ), `red_observabilidad` (tramos, nodos y rango completo de las dos variantes), `observabilidad` (cuánto se deduce con cada configuración, con y sin centroides), `curva_observabilidad` (rango del voraz de observabilidad según las cámaras), `sensibilidad_F` (el caso base frente a los cruces consolidados de Martín), `georreferencia` y `georreferencia_corregidas` (cámaras cuyo cruce coincide, se corrige o no calza con los nombres de sus calles), `escenario_43` (las 56 cámaras frente a solo las 43 en línea: actual, voraz, óptimo, traslados, segundos y gap), `alfa` (traslados mínimos exigiendo f ≥ α·f*, con α = 1; 0,99; 0,95 y 0,85, para 56 y 43 cámaras), `previos` (cobertura previa de cámaras que la UOCT ve pero no son suyas: «ninguno», «vías estratégicas» (municipales) y «autopistas», con φ = 0,5 y 1; `previos_camaras.csv` lista los cruces ya vistos de donde sale una cámara), `autopistas` (las cámaras de autopista dentro de la comuna y cuántas quedan a ≤ 50 m de un cruce), `siniestros` (siniestros de la comuna en cruces cubiertos: hoy, en la configuración óptima y en la de referencia, que usa los siniestros como peso; también por la red como sensibilidad), `siniestros_correlacion` (ρ de Spearman entre el peso por jerarquía y los siniestros de cada cruce), `siniestros_hoy` (dónde ocurren los siniestros respecto de los cruces que cubren hoy las cámaras), `siniestros_datos` (el conjunto: fecha de consulta, registros, asignación a cruces), `pesos_clase` (los cuatro valores de tránsito por clase de vía del peso y cuántos tramos tiene cada clase), `siniestros_por_cruce.csv` (peso y siniestros de cada cruce, para la figura), `tiempos` (segundos de cada procedimiento y, en los MILP, el gap y si se probó el óptimo) , `tiempos_fases` (cada fase del modelo: cuántos MILP resolvió, su tiempo y su peor gap) y `tiempos_maquina` (procesador, versiones y tiempo total de `run.py`).
+- `figuras/` — `estado.png`, `transicion.png`, `transicion_B10.png`, `curva.png`, `sensibilidad.png`, `curva_observabilidad.png`, `observabilidad_actual.png` y `observabilidad_voraz.png` (tramos medidos, deducidos y sin información); de `uoct/figuras_informe.py`: `arquitectura.png` (el diagrama del informe) y, dibujadas desde las tablas, `curva_alfa.png`, `escenarios.png`, `previos_phi.png` y `siniestros.png`.
 - `mapa.html` — mapa interactivo (cruces, cámaras de hoy, configuración objetivo y traslados).
 
 `python run.py --descargar` vuelve a bajar la red y los semáforos de OpenStreetMap. Sin esa opción se usa la copia de `data/`, para que todo el grupo corra sobre la misma red.
@@ -72,13 +74,23 @@ El primer procesamiento del equipo, con su propia estructura (`scripts/`, `datos
 
 `run.py` usa esos 527 cruces como sensibilidad del conjunto F (`desde_centroides` en `uoct/grafo.py`): cada centroide va a su nodo más cercano de nuestra red. El resultado es la tabla `sensibilidad_F`.
 
+## Siniestros de CONASET (`data/externos/`, fuera del repo)
+
+    .venv/Scripts/python preprocesamiento/descargar_siniestros.py
+
+Baja la capa «Siniestros individuales» 2020–2025 del portal de datos abiertos de CONASET (servicio `Base_SINIESTROS_2020_2025`, ArcGIS) en una envolvente de la comuna, a `data/externos/conaset_siniestros_2020_2025_bbox_santiago.geojson`, y deja al lado `conaset_siniestros_consulta.json` con la fecha de consulta, el número de registros y el md5. El portal no declara licencia y advierte que la información es «REFERENCIAL», por eso los datos no se versionan (`data/externos/` está en `.gitignore`); en el informe se citan como CONASET, «Siniestros individuales», con la fecha de consulta que queda en la tabla `siniestros_datos`. La ruta la fija `SINIESTROS`, arriba de `run.py`; si el archivo no está, `run.py` lo dice en una línea y sigue sin las tablas de siniestros.
+
 ## Qué hace cada módulo
 
 | Módulo | Qué hace |
 |---|---|
 | `uoct/datos.py` | Lee el inventario CCTV (hoja «RM») y filtra las cámaras de la comuna, en UTM 19S (EPSG:32719) |
 | `uoct/grafo.py` | Red para autos de OSM con 500 m de margen; F = intersecciones a ≤ 50 m de un semáforo; cada cámara a su cruce de F más cercano; `desde_centroides` lleva cruces ya consolidados (los de Martín) a la red |
-| `uoct/caso.py` | El caso de estudio armado una vez (red, F, cámaras corregidas, pesos), la vecindad N para un radio y un sentido, los cruces ya cubiertos de cada escenario municipal y `resolver`: un escenario de la aplicación de punta a punta (coberturas, traslados, tiempos, gap, plan con las calles y puntos del mapa) |
+| `uoct/caso.py` | El caso de estudio armado una vez (red, F, cámaras corregidas, pesos), la vecindad N para un radio y un sentido, los cruces ya cubiertos de cada escenario de cámaras externas (municipales y de autopista) y `resolver`: un escenario de la aplicación de punta a punta (coberturas, traslados, tiempos, gap, plan con las calles y puntos del mapa) |
+| `uoct/siniestros.py` | Los siniestros de CONASET contra la cobertura: recorte con la comuna, cada siniestro a su cruce de F más cercano a ≤ 50 m, cuáles caen en cruces cubiertos (y, como sensibilidad, a ≤ R por la red de una cámara) y el ρ de Spearman entre el peso y los siniestros de cada cruce |
+| `uoct/figuras_informe.py` | Las figuras del informe: el diagrama de la arquitectura y, desde las tablas de `out/tablas/`, la curva α, los escenarios de 56 y 43 cámaras, la cobertura previa con φ y los siniestros |
+| `informe/sincronizar.py` | Lleva las tablas, las figuras y una macro por cifra (`cifras.tex`) al informe en LaTeX; las macros se declaran en su diccionario `CIFRAS` |
+| `informe/arquitectura/` | El diagrama interactivo de la arquitectura, para presentaciones: `arquitectura.json` (la fuente, para Archify), `arquitectura.html` y `arquitectura.png`. El del informe lo dibuja `uoct/figuras_informe.py` |
 | `uoct/georef.py` | Georreferencia por los nombres de las calles: lleva cada cámara al cruce donde se juntan las dos calles de su nombre |
 | `uoct/cobertura.py` | Distancias por la red (sin sentido, o dirigida aguas arriba), vecindades N_i para un radio R, pesos w_i, la cobertura f(X) y la cobertura previa (`cubiertos_por`, `troncales`, `descontar`) |
 | `uoct/modelo.py` | MCLP con p cámaras: voraz, exacto (Pyomo + HiGHS, con tope de tiempo, gap y optimalidad), lexicográfico en dos fases (con f ≥ α·f* en la segunda) y curva f*(B) |
@@ -102,7 +114,8 @@ Exige que no haya cambios sin commit y deja en la raíz del repositorio `UOCT-FP
 - `B_PLAN = 10`: traslados del plan que se dibuja aparte.
 - `SENTIDOS`: la distancia aguas arriba (dirigida: una cámara cubre los cruces desde donde se llega a ella) es el caso base; sin sentido, la sensibilidad.
 - `LIMITE = 3600` s: tope de HiGHS por MILP, con gap exigido 0. Si llega antes, el resultado es el óptimo; si no, la tabla `tiempos` muestra el gap que quedó.
-- `ALFAS` (α de la segunda fase lexicográfica) y `PHIS` (φ: la fracción del peso de un cruce que cubre una cámara municipal).
+- `ALFAS` (α de la segunda fase lexicográfica) y `PHIS` (φ: la fracción del peso de un cruce que cubre una cámara externa, municipal o de autopista).
+- `SINIESTROS` (ruta del GeoJSON de CONASET), `ANIO_RECIENTE = 2024` (el año que se separa: el último cuyo informe anual de CONASET se consultó) y `MAX_M = 50` m (un siniestro o una cámara externa va a su cruce de F si está a esa distancia o menos).
 - Solver: HiGHS (`highspy`) a través de la interfaz `appsi` de Pyomo; es el único que se usa.
 
 ## Datos y supuestos
@@ -113,6 +126,8 @@ Exige que no haya cambios sin commit y deja en la raíz del repositorio `UOCT-FP
 - Las cámaras fuera de línea se pueden reubicar (supuesto S5 del Informe 1); la línea base se mide con todas y con las en línea.
 - **Georreferencia**: cada cámara va primero al cruce de F más cercano a su coordenada; después, si el nombre del inventario («Calle A - Calle B») calza con dos calles de OSM que se juntan a ≤ 400 m, al nodo de ese cruce (o al de F a ≤ 50 m de él). La tabla `georreferencia` cuenta cuántas coinciden, se corrigen o no calzan.
 - **Cobertura municipal**: el convenio con la Municipalidad de Santiago da a la UOCT visualización de sus cámaras de seguridad, sin listado ni ubicaciones. El caso base va sin cobertura externa; la municipal entra como sensibilidad (tabla `previos`). Si se obtienen las ubicaciones, basta dejarlas en `data/procesados/camaras_municipales.csv` (columnas `lat`, `lon`) y `run.py` agrega el escenario «ubicaciones reales».
+- **Cámaras de autopista** (escenario «autopistas»): las del inventario que están dentro de la comuna sin rótulo de comuna (Autopista Central, trinchera de la Alameda, Túnel Costanera; están en `camaras_excluidas.csv`). Cada una va a su cruce de F más cercano si está a ≤ 50 m y cubre como una cámara del modelo. Miran la autopista y no el cruce, así que el escenario es una cota superior; las dos rotuladas con una comuna vecina no entran.
+- **Siniestros**: cada siniestro va a su cruce de F más cercano en línea recta si está a ≤ 50 m (la misma regla de las cámaras externas) y cuenta como cubierto si su cruce lo está. Como sensibilidad, se lleva al nodo más cercano de la red y cuenta como cubierto si una cámara está a ≤ R por la red, aguas arriba. La columna `UBICACION` de CONASET («CRUCE CON SEMAFORO FUNCIONANDO», …) solo describe el lugar: no se usa para asignar.
 - **Observabilidad** (Li et al., 2023; Zhuo et al., 2024), con supuestos que la UOCT no ha confirmado:
   - una cámara cuenta sin error el flujo de todos los tramos de su cruce (cada sentido de una calle es un tramo);
   - el flujo se conserva en todos los nodos de la comuna, y el exterior se contrae a un nodo virtual. En la variante «solo F», los nodos que no son cruces semaforizados se tratan como centroides (generan o atraen viajes) y también se contraen al nodo virtual;
