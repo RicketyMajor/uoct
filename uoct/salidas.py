@@ -64,18 +64,19 @@ def puntos(G, nodos):
     return gpd.GeoDataFrame(geometry=[Point(G.nodes[n]["x"], G.nodes[n]["y"]) for n in nodos], crs=G.graph["crs"])
 
 
-def mapa(G, poligono, capas, ruta, titulo, flechas=(), etiquetas=()):
-    """capas: [(nodos, estilo de GeoDataFrame.plot con label)]; flechas: [(origen, destino)];
-    etiquetas: [(nodo, texto)], p. ej. el número de cada traslado junto a su destino."""
+def mapa(G, poligono, capas, ruta, titulo, flechas=(), etiquetas=(), leyenda=None):
+    """capas: [(nodos, estilo de GeoDataFrame.plot con label)]; flechas: [(origen, destino[, color])];
+    etiquetas: [(nodo, texto)], p. ej. el número de cada traslado junto a su destino; leyenda: argumentos de
+    ax.legend (por omisión, abajo a la izquierda, dentro del mapa)."""
     fig, ax = plt.subplots(figsize=(8, 8))
     ox.plot_graph(G, ax=ax, node_size=0, edge_color="#9a9a9a", edge_linewidth=0.4,
                   bgcolor="white", show=False, close=False)
     gpd.GeoSeries([poligono], crs=G.graph["crs"]).boundary.plot(ax=ax, color="black", linewidth=0.8)
     for nodos, estilo in capas:
         puntos(G, nodos).plot(ax=ax, **estilo)
-    for o, d in flechas:
+    for o, d, *color in flechas:                 # (origen, destino) o (origen, destino, color)
         ax.annotate("", xy=(G.nodes[d]["x"], G.nodes[d]["y"]), xytext=(G.nodes[o]["x"], G.nodes[o]["y"]),
-                    arrowprops=dict(arrowstyle="->", color="tab:red", lw=1))
+                    arrowprops=dict(arrowstyle="->", color=color[0] if color else "tab:red", lw=1))
     for n, texto in etiquetas:
         ax.annotate(texto, (G.nodes[n]["x"], G.nodes[n]["y"]), xytext=(4, 4), textcoords="offset points",
                     fontsize=9, fontweight="bold", color="black",
@@ -86,7 +87,7 @@ def mapa(G, poligono, capas, ruta, titulo, flechas=(), etiquetas=()):
     cx.add_basemap(ax, crs=G.graph["crs"], source=cx.providers.Esri.WorldGrayCanvas, attribution_size=6)  # OSM y CARTO bloquean a los scripts
     ax.set_axis_off()
     ax.set_title(titulo)
-    ax.legend(loc="lower left", fontsize=8)
+    ax.legend(**(leyenda or dict(loc="lower left", fontsize=8)))
     fig.savefig(ruta, dpi=200, bbox_inches="tight")
     plt.close(fig)
 

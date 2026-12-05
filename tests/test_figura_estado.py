@@ -64,5 +64,6 @@ def test_mapa_con_el_numero_de_cada_traslado(tmp_path, monkeypatch):
     G = red_chica()
     ruta = tmp_path / "etapas.png"
     salidas.mapa(G, box(-50, -50, 900, 600), [([3], dict(color="tab:red", label="Cámara que se mueve"))], ruta, "",
-                 flechas=[(3, 2)], etiquetas=[(2, "1")])
-    assert ruta.stat().st_size > 0 and textos == ["", "1"]
+                 flechas=[(3, 2), (5, 4, "tab:orange")], etiquetas=[(2, "1"), (4, "R1")],
+                 leyenda=dict(loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=2))
+    assert ruta.stat().st_size > 0 and textos == ["", "", "1", "R1"]

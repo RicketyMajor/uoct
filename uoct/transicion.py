@@ -122,6 +122,8 @@ def etapas_hungaro(G, nodos_camaras, pasos, fin):
     filas, ini = [], 0
     for e, n in enumerate(fin, start=1):
         tramo = range(ini, n)                          # posiciones en pasos[1:]
+        if not tramo:                                  # etapa vacía: el voraz ya se detuvo
+            continue
         origenes = [pasos[k + 1][1] for k in tramo]
         destinos = [pasos[k + 1][2] for k in tramo]
         assert not set(origenes) & set(destinos), "una cámara se mueve dos veces en la misma etapa"
