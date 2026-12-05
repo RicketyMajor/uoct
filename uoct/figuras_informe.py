@@ -133,15 +133,15 @@ def previos(tablas, ruta):
                 ax.annotate(_coma(d[serie][-1]), (d["φ"][-1], d[serie][-1]), xytext=(5, 0),
                             textcoords="offset points", va="center", fontsize=8, color=TINTA)
             ax.set_title(ESCENARIOS_PHI[esc], color=TINTA, loc="left")
-            ax.set_xticks(d["φ"], ["0\n(caso base)" if p == 0 else _coma(p, 2).rstrip("0").rstrip(",")
-                                   for p in d["φ"]])
+            ax.set_xticks(d["φ"], [_coma(p, 2).rstrip("0").rstrip(",") for p in d["φ"]])
             ax.set_xlim(-0.08, 1.2)
             _ejes(ax)
         axes[0][0].set_ylabel("Cobertura (% del peso total de los cruces)")
         axes[0][0].set_ylim(0, 105)
         _leyenda(axes[0][0], loc="lower right")
-        fig.supxlabel("φ: fracción del peso de un cruce que cubre una cámara externa (φ > 0: cota superior)",
-                      fontsize=LETRA_EJES, color=TINTA, y=-0.06)
+        fig.supxlabel("φ: fracción del peso de un cruce que cubre una cámara externa "
+                      "(φ = 0: caso base; φ > 0: cota superior)",
+                      fontsize=LETRA_EJES, color=TINTA, y=-0.10)
         fig.savefig(ruta, bbox_inches="tight")
         plt.close(fig)
     return datos
