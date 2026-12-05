@@ -21,6 +21,10 @@ COLOR = {"56 cámaras": AZUL, "43 en línea": NARANJO}
 ESTILO = {"font.size": 9, "axes.titlesize": 9, "axes.labelsize": 9, "xtick.labelsize": 8.5, "ytick.labelsize": 8.5,
           "legend.fontsize": 8.5, "text.color": TINTA, "axes.labelcolor": TINTA_2, "xtick.color": TINTA_2,
           "ytick.color": TINTA_2, "axes.edgecolor": EJE, "axes.linewidth": 0.8, "savefig.dpi": 300}
+# Ejes más grandes y oscuros en las figuras que van a media página (curva α, escenarios y φ).
+LETRA_EJES = 10.5
+ESTILO_EJES = {**ESTILO, "axes.labelsize": LETRA_EJES, "xtick.labelsize": 9.5, "ytick.labelsize": 9.5,
+               "axes.labelcolor": TINTA, "xtick.color": TINTA, "ytick.color": TINTA}
 ESCENARIOS_PHI = {"vías estratégicas": "Cámaras municipales en las vías\ntroncales y primarias",
                   "autopistas": "Cámaras de autopista\ndentro de la comuna"}
 
@@ -73,7 +77,7 @@ def curva_alfa(tablas, ruta):
     """(a) Cobertura óptima frente a traslados mínimos al exigir f ≥ α·f*, para 56 y 43 cámaras."""
     df = _leer(tablas, "alfa")
     datos = {}
-    with plt.rc_context(ESTILO):
+    with plt.rc_context(ESTILO_EJES):
         fig, ax = plt.subplots(figsize=(6.0, 3.3))
         for grupo, g in df.groupby("cámaras", sort=False):
             puntos = sorted((int(t), float(f), _numero(a)) for t, f, a in zip(g["traslados"], g["f %"], g["α"]))
@@ -99,7 +103,7 @@ def escenarios(tablas, ruta):
     """(b) Cobertura de hoy, del voraz y óptima, con las 56 cámaras y con solo las 43 en línea."""
     df = _leer(tablas, "escenario_43").set_index("configuración")
     datos = {g: [float(df.loc[g, c]) for c in ("f(actual) %", "voraz %", "óptimo %")] for g in df.index}
-    with plt.rc_context(ESTILO):
+    with plt.rc_context(ESTILO_EJES):
         fig, ax = plt.subplots(figsize=(5.2, 3.0))
         _barras(ax, ["Hoy", "Voraz", "Óptima"], datos)
         ax.set_ylabel("Cobertura (% del peso total de los cruces)")
@@ -120,7 +124,7 @@ def previos(tablas, ruta):
         g = df[df["escenario"] == esc].assign(phi=lambda d: d["φ"].map(_numero)).sort_values("phi")
         datos[esc] = {"φ": [0.0, *g["phi"]], "hoy": [float(base["f(actual) %"]), *map(float, g["f(actual) %"])],
                       "óptima": [float(base["óptimo %"]), *map(float, g["óptimo %"])]}
-    with plt.rc_context(ESTILO):
+    with plt.rc_context(ESTILO_EJES):
         fig, axes = plt.subplots(1, len(datos), figsize=(6.4, 3.0), sharey=True, squeeze=False)
         for ax, (esc, d) in zip(axes[0], datos.items()):
             ax.plot(d["φ"], d["hoy"], "-o", color=GRIS, lw=2, ms=6, mec="white", mew=1.5, label="Hoy")
@@ -137,7 +141,7 @@ def previos(tablas, ruta):
         axes[0][0].set_ylim(0, 105)
         _leyenda(axes[0][0], loc="lower right")
         fig.supxlabel("φ: fracción del peso de un cruce que cubre una cámara externa (φ > 0: cota superior)",
-                      fontsize=9, color=TINTA_2, y=-0.06)
+                      fontsize=LETRA_EJES, color=TINTA, y=-0.06)
         fig.savefig(ruta, bbox_inches="tight")
         plt.close(fig)
     return datos

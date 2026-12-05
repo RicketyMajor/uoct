@@ -84,3 +84,9 @@ def test_todas_salta_siniestros_si_no_hay_tabla(tmp_path):
                                                 "previos_phi.png"]
     tablas_de_juguete(tmp_path / "tablas")
     assert "siniestros.png" in [p.name for p in fi.todas(tablas, tmp_path / "figuras")]
+
+
+def test_curva_alfa_escenarios_y_phi_con_ejes_mas_grandes_y_oscuros():
+    assert fi.ESTILO_EJES["axes.labelsize"] > fi.ESTILO["axes.labelsize"]
+    assert fi.ESTILO_EJES["xtick.labelsize"] > fi.ESTILO["xtick.labelsize"]
+    assert fi.ESTILO_EJES["axes.labelcolor"] == fi.ESTILO_EJES["ytick.color"] == fi.TINTA
