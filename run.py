@@ -38,7 +38,7 @@ B_PLAN = 10                             # traslados del plan que se dibuja apart
 LIMITE = 3600                           # s: tope de HiGHS por MILP; si llega antes, es el óptimo con gap 0
 ALFAS = [1.0, 0.99, 0.95, 0.85]         # cobertura exigida en la 2.ª fase lexicográfica: f ≥ α·f*
 PHIS = [0.5, 1.0]                       # fracción del peso de un cruce que cubre una cámara municipal
-ETAPAS = [1.0, 0.5, 0.25]               # aporte mínimo (puntos, valores de DELTAS) de las etapas uno, dos y tres
+ETAPAS = [0.5, 0.25]                    # aporte mínimo (puntos, valores de DELTAS) de las etapas uno y dos
 SORTEOS, SEMILLA = 5000, 1              # línea base al azar: configuraciones de p cruces de F sorteados
 CRUCE_FISICO_M = 30                     # m: nodos de F a esta distancia o menos son un mismo cruce físico
 ESTADO = {"F (cruces semaforizados)": 527, "C (cámaras)": 56, "C en línea": 43,
@@ -228,14 +228,66 @@ def tablas_siniestros(c, N, total, configs, tablas):
     return pd.DataFrame(filas), pd.DataFrame(filas_r), conteo
 
 
-def plan_por_etapas(c, N, total, inter, nombres, tablas, figuras):
-    """El plan por etapas: el voraz de intercambio decide qué sitios se vacían y cuáles se ocupan, hasta el
-    último paso de la etapa tres, y el húngaro, dentro de cada etapa, qué cámara va a cada destino con el
-    menor recorrido por la red (transicion.etapas_hungaro). Cada etapa termina donde se detiene el voraz con su
-    umbral (ETAPAS), así que su cobertura coincide con intercambio.csv. Escribe etapas.csv/.tex (por etapa y,
-    dentro de ella, en el orden del voraz de los destinos, con una regla al cerrar cada etapa) y el mapa de la
-    etapa dos. Devuelve los pasos, el último paso de cada etapa y los km acumulados al cerrar cada una."""
-    G, C, cams = c.G, c.C, c.cams
+def reinstalar(c, N, total, nombres, tablas):
+    """Reinstalar las cámaras fuera de línea donde más aportan: las en línea quedan en su sitio y las fuera de
+    línea van a las ubicaciones del MCLP exacto con a lo más tantas ubicaciones fuera de las en línea como
+    cámaras fuera de línea; el húngaro dice cuál va a cada una. Escribe reinstalar.csv/.tex (N.º R1, R2, …, como
+    en el mapa) y devuelve el nodo de cada cámara después de reinstalar (en el orden de c.C), los traslados
+    (origen, destino, metros) en el orden del inventario y la cobertura."""
+    G, F, C, C_ef, cams, w = c.G, c.F, c.C, c.C_ef, c.cams, c.w
+    fuera = [a for a in range(len(C)) if not cams.iloc[a]["en_linea"]]
+    ir = {}
+    Xr, fr = modelo.exacto(N, w, F, len(C), set(C_ef), len(fuera), limite=LIMITE, info=ir)
+    anotar("Reinstalar las cámaras fuera de línea (MCLP con las en línea fijas)",
+           f"{len(C_ef)} en línea fijas, {len(fuera)} por ubicar", ir)
+    nuevas = sorted(Xr - set(C_ef))
+    # Dejar fijas las en línea no cambia el óptimo: el MILP puede omitir una que no aporta, pero sumarla no baja f.
+    assert abs(cob.cobertura(set(C_ef) | set(nuevas), N, w) - fr) <= 1e-9 * fr
+    origenes = [C[a] for a in fuera]
+    plan_r = transicion.hungaro(G, origenes, nuevas)
+    traslados = sorted(zip([fuera[i] for i in transicion.indices_plan(origenes, plan_r)], plan_r))
+    despues = list(C)
+    for a, (_, dd, _) in traslados:
+        despues[a] = dd                          # cada cámara fuera de línea, en su sitio nuevo
+    assert abs(cob.cobertura(despues, N, w) - fr) <= 1e-9 * fr
+    reinst = pd.DataFrame([{"N.º": f"R{k}", "cámara": cams.iloc[a]["nombre"], "desde (nodo)": o, "hasta (nodo)": dd,
+                            "desde (calles del cruce)": cs.calles(nombres, o),
+                            "hasta (calles del cruce)": cs.calles(nombres, dd), "metros": m}
+                           for k, (a, (o, dd, m)) in enumerate(traslados, start=1)],
+                          columns=["N.º", "cámara", "desde (nodo)", "hasta (nodo)", "desde (calles del cruce)",
+                                   "hasta (calles del cruce)", "metros"])
+    salidas.tabla(reinst, tablas, "reinstalar", decimales=0,
+                  formato=r"@{}l>{\raggedright\arraybackslash}p{2.8cm}>{\raggedright\arraybackslash}p{4.5cm}"
+                          r">{\raggedright\arraybackslash}p{4.5cm}r@{}",
+                  encabezados={"cámara": "Cámara", "desde (calles del cruce)": "Desde",
+                               "hasta (calles del cruce)": "Hasta", "metros": "Metros"},
+                  solo_csv=["desde (nodo)", "hasta (nodo)"])
+    return {"camaras": despues, "plan": [t for _, t in traslados], "f": fr}
+
+
+NOMBRES_ETAPAS = ("uno", "dos")             # una por umbral de ETAPAS
+COLORES_ETAPAS = ("tab:red", "tab:blue")
+COLUMNAS_ETAPAS = ["N.º", "etapa", "cámara", "en línea", "desde (nodo)", "hasta (nodo)", "desde (calles del cruce)",
+                   "hasta (calles del cruce)", "metros", "aporte del paso del voraz (puntos)",
+                   "cobertura al cerrar la etapa %"]
+
+
+def plan_por_etapas(c, N, total, rein, nombres, tablas, figuras):
+    """El plan por etapas, después de reinstalar las fuera de línea (`rein`, de reinstalar): desde esa
+    configuración, con las cámaras operando en sus sitios, el voraz de intercambio decide qué sitios se vacían y
+    cuáles se ocupan, hasta el último paso de la última etapa, y el húngaro, dentro de cada etapa, qué cámara va a
+    cada destino con el menor recorrido por la red (transicion.etapas_hungaro). Cualquiera de las cámaras puede
+    moverse. Cada etapa termina donde se detiene el voraz con su umbral (ETAPAS), así que su cobertura coincide
+    con intercambio_reinstalada.csv; si el primer paso de una etapa ya aporta menos que su umbral, la etapa queda
+    vacía. Escribe etapas.csv/.tex (por etapa y, dentro de ella, en el orden del voraz de los destinos, con una
+    regla entre etapas) y el mapa de la reinstalación y de las etapas. Devuelve los pasos, el último paso
+    de cada etapa y los km de las etapas acumulados al cerrar cada una (sin los de la reinstalación)."""
+    G, C, cams = c.G, rein["camaras"], c.cams
+    inter = medir("Voraz de intercambio", f"δ ∈ {{{'; '.join(coma(x) for x in DELTAS)}}} %, "
+                  "desde la configuración con las fuera de línea reinstaladas",
+                  lambda: {u: transicion.voraz_intercambio(N, c.w, c.F, C, u / 100 * total) for u in DELTAS})
+    salidas.tabla(pd.DataFrame([{"delta %": coma(k), "traslados": len(v) - 1, "f %": 100 * v[-1][-1] / total}
+                                for k, v in inter.items()]), tablas, "intercambio_reinstalada")
     pasos = inter[0]
     # Con un umbral el voraz es el mismo hasta que se detiene: cada corrida es un prefijo de la de umbral 0.
     assert all(v == pasos[:len(v)] for v in inter.values()), "el voraz con umbral no es un prefijo del de umbral 0"
@@ -249,7 +301,7 @@ def plan_por_etapas(c, N, total, inter, nombres, tablas, figuras):
                       # el aporte es el del paso del voraz que abre el destino (el sitio que vacía puede ser otro)
                       "aporte del paso del voraz (puntos)": 100 * (pasos[paso][3] - pasos[paso - 1][3]) / total,
                       "cobertura al cerrar la etapa %": 100 * pasos[paso][3] / total if cierra else ""})
-    etapas = pd.DataFrame(filas)
+    etapas = pd.DataFrame(filas, columns=COLUMNAS_ETAPAS)
     assert list(etapas["N.º"]) == list(range(1, fin[-1] + 1))
     km, km_voraz = [], []
     for e, (u, n) in enumerate(zip(ETAPAS, fin), start=1):
@@ -257,7 +309,8 @@ def plan_por_etapas(c, N, total, inter, nombres, tablas, figuras):
         # Los mismos sitios ocupados que el voraz (la misma cobertura) y, con el húngaro, no más metros.
         X = transicion.aplicar(C, list(zip(hasta["desde (nodo)"], hasta["hasta (nodo)"])))
         assert abs(cob.cobertura(X, N, c.w) - inter[u][-1][-1]) <= 1e-9 * total
-        assert abs(100 * inter[u][-1][-1] / total - hasta["cobertura al cerrar la etapa %"].iloc[-1]) < 1e-9
+        if n > (fin[e - 2] if e > 1 else 0):          # la etapa tiene traslados: su última fila la cierra
+            assert abs(100 * inter[u][-1][-1] / total - hasta["cobertura al cerrar la etapa %"].iloc[-1]) < 1e-9
         km.append(hasta["metros"].sum() / 1000)
         km_voraz.append(sum(transicion.metros(G, s, t) for _, s, t, _ in pasos[1:n + 1]) / 1000)
         assert km[-1] <= km_voraz[-1] + 1e-9
@@ -268,35 +321,50 @@ def plan_por_etapas(c, N, total, inter, nombres, tablas, figuras):
                   encabezados={"cámara": "Cámara", "desde (calles del cruce)": "Desde", "hasta (calles del cruce)": "Hasta",
                                "metros": "Metros", "cobertura al cerrar la etapa %": "Cobertura al cerrar la etapa (%)"},
                   solo_csv=["etapa", "en línea", "desde (nodo)", "hasta (nodo)", "aporte del paso del voraz (puntos)"],
-                  reglas=fin[:-1])
+                  reglas=sorted({n for n in fin[:-1] if 0 < n < fin[-1]}))
     # Solo en el .tex, «Avenida» → «Av.», para que Desde y Hasta quepan en una o dos líneas en el ancho de la
     # página; el CSV conserva los nombres completos de OpenStreetMap.
     tex = tablas / "etapas.tex"
     tex.write_text(tex.read_text(encoding="utf-8").replace("Avenida ", "Av. "), encoding="utf-8")
-    # El mapa de la etapa dos, con el número de cada traslado (el paso del voraz) junto a su destino.
-    dos = etapas[etapas["etapa"] <= 2]
-    tras = list(zip(dos["desde (nodo)"], dos["hasta (nodo)"]))
+    # El mapa: la reinstalación en naranjo (R1, R2, …, como en reinstalar.tex) y cada etapa en su color, con el
+    # N.º de etapas.tex. Un punto es el sitio que deja una cámara y un triángulo, el sitio al que llega.
+    rein_tras = [(o, dd) for o, dd, _ in rein["plan"]]
     quedan = list(C)
-    for o, _ in tras:
-        quedan.remove(o)                      # cada traslado saca una cámara de su origen
-    salidas.mapa(G, c.pol, [(set(quedan), dict(color="tab:green", markersize=22, label="Cámara que se queda")),
-                            ({o for o, _ in tras}, dict(color="tab:red", markersize=22, label="Cámara que se mueve")),
-                            ({d for _, d in tras}, dict(color="tab:blue", markersize=22, marker="^",
-                                                        label="Ubicación nueva"))],
-                 figuras / "etapas.png", "", flechas=tras,
-                 etiquetas=[(d, str(k)) for k, d in zip(dos["N.º"], dos["hasta (nodo)"])])
-    print("Plan por etapas, km por la red (húngaro / emparejamiento del voraz): "
+    for o in etapas["desde (nodo)"]:
+        quedan.remove(o)                      # cada traslado de las etapas saca una cámara de su origen
+    capas = [(set(quedan) - {dd for _, dd in rein_tras},
+              dict(color="tab:green", markersize=22, label="Cámara que se queda")),
+             ({o for o, _ in rein_tras}, dict(color="tab:orange", marker="x", markersize=30, linewidth=1.4,
+                                              label="Reinstalación: cámara fuera de línea")),
+             ({dd for _, dd in rein_tras}, dict(color="tab:orange", marker="s", markersize=22,
+                                                label="Reinstalación: lugar nuevo"))]
+    flechas = [(o, dd, "tab:orange") for o, dd in rein_tras]
+    for e, color in zip(range(1, len(ETAPAS) + 1), COLORES_ETAPAS):
+        tramo = etapas[etapas["etapa"] == e]
+        nombre = f"Etapa {NOMBRES_ETAPAS[e - 1]}"
+        capas += [(set(tramo["desde (nodo)"]), dict(color=color, markersize=22, label=f"{nombre}: cámara que sale")),
+                  (set(tramo["hasta (nodo)"]), dict(color=color, markersize=34, marker="^",
+                                                    label=f"{nombre}: lugar nuevo"))]
+        flechas += [(o, dd, color) for o, dd in zip(tramo["desde (nodo)"], tramo["hasta (nodo)"])]
+    salidas.mapa(G, c.pol, capas, figuras / "etapas.png",
+                 "Reinstalación de las cámaras fuera de línea y etapas del plan", flechas=flechas,
+                 leyenda=dict(loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=2, fontsize=9, frameon=False),
+                 etiquetas=[(dd, f"R{k}") for k, (_, dd) in enumerate(rein_tras, start=1)]
+                 + [(dd, str(k)) for k, dd in zip(etapas["N.º"], etapas["hasta (nodo)"])])
+    print("Plan por etapas desde la configuración reinstalada, km por la red (húngaro / emparejamiento del voraz): "
           + "; ".join(f"etapa {e}: {a:.1f} / {b:.1f}" for e, (a, b) in enumerate(zip(km, km_voraz), start=1)))
     return pasos, fin, km
 
 
-def validaciones(c, N, total, d, Xl, plan, pasos, fin, km_etapas, conteo, nombres, tablas):
-    """Las validaciones del plan: línea base al azar, peso y siniestros
-    de los cruces con y sin cámara, reinstalar las fuera de línea, los cruces cubiertos de cada plan, la
-    robustez del plan base con otros criterios, los traslados entre nodos de un mismo cruce físico y la
-    correlación con los nodos agrupados. `conteo` (siniestros por cruce) es None sin los datos de CONASET:
-    entonces se omiten las partes que los usan. Devuelve las tablas para imprimir."""
-    G, F, C, C_ef, cams, w = c.G, c.F, c.C, c.C_ef, c.cams, c.w
+def validaciones(c, N, total, d, Xl, plan, rein, pasos, fin, km_etapas, conteo, nombres, tablas):
+    """Las validaciones del plan: línea base al azar, peso y siniestros de los cruces con y sin cámara, los
+    cruces cubiertos de cada plan (hoy, la reinstalación, la secuencia de reinstalar y cada etapa, y la óptima),
+    la robustez del plan base y de la secuencia recomendada (reinstalar y la etapa uno) con otros criterios, los
+    traslados entre nodos de un mismo cruce físico y la correlación con los nodos agrupados. `rein` es el
+    resultado de reinstalar, y `pasos` y `fin`, los del plan por etapas que parte de ella. `conteo` (siniestros
+    por cruce) es None sin los datos de CONASET: entonces se omiten las partes que los usan. Devuelve las tablas
+    para imprimir."""
+    G, F, C, w = c.G, c.F, c.C, c.w
     pct = lambda f, t=total: 100 * f / t    # noqa: E731
     f_hoy = cob.cobertura(C, N, w)
 
@@ -323,46 +391,25 @@ def validaciones(c, N, total, d, Xl, plan, pasos, fin, km_etapas, conteo, nombre
         filas.append(fila_g)
     salidas.tabla(pd.DataFrame(filas), tablas, "con_camara", decimales={"peso medio (veh/día)": 0})
 
-    # Reinstalar las fuera de línea (D7): las en línea quedan en su sitio y las fuera de línea van a donde más
-    # aportan. Es el MCLP exacto con a lo más tantas ubicaciones fuera de las en línea como cámaras fuera de línea.
-    fuera = [a for a in range(len(C)) if not cams.iloc[a]["en_linea"]]
-    ir = {}
-    Xr, fr = modelo.exacto(N, w, F, len(C), set(C_ef), len(fuera), limite=LIMITE, info=ir)
-    anotar("Reinstalar las cámaras fuera de línea (MCLP con las en línea fijas)",
-           f"{len(C_ef)} en línea fijas, {len(fuera)} por ubicar", ir)
-    nuevas = sorted(Xr - set(C_ef))
-    # Dejar fijas las en línea no cambia el óptimo: el MILP puede omitir una que no aporta, pero sumarla no baja f.
-    assert abs(cob.cobertura(set(C_ef) | set(nuevas), N, w) - fr) <= 1e-9 * fr
-    origenes = [C[a] for a in fuera]
-    plan_r = transicion.hungaro(G, origenes, nuevas)
-    cam_r = [fuera[i] for i in transicion.indices_plan(origenes, plan_r)]
-    reinst = pd.DataFrame([{"cámara": cams.iloc[a]["nombre"], "desde (nodo)": o, "hasta (nodo)": dd,
-                            "desde (calles del cruce)": cs.calles(nombres, o),
-                            "hasta (calles del cruce)": cs.calles(nombres, dd), "metros": m}
-                           for a, (o, dd, m) in sorted(zip(cam_r, plan_r))])
-    salidas.tabla(reinst, tablas, "reinstalar", decimales=0,
-                  formato=r">{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{5.0cm}"
-                          r">{\raggedright\arraybackslash}p{5.0cm}r",
-                  encabezados={"cámara": "Cámara", "desde (calles del cruce)": "Desde",
-                               "hasta (calles del cruce)": "Hasta", "metros": "Metros"},
-                  solo_csv=["desde (nodo)", "hasta (nodo)"])
-
-    # Cada plan en cruces cubiertos (en número) y en cobertura.
+    # Cada plan en traslados y km acumulados desde hoy, cruces cubiertos (en número) y cobertura. La secuencia
+    # recomendada es reinstalar y después las etapas, que parten de la configuración reinstalada.
     pasos_de = lambda n: [(s, e) for _, s, e, _ in pasos[1:n + 1]]    # noqa: E731
-    configs = [("Hoy", C, 0, 0.0)]
-    configs += [(f"Etapa {nombre}", transicion.aplicar(C, pasos_de(n)), n, k)          # km con el húngaro por etapa
-                for nombre, n, k in zip(("uno", "dos", "tres"), fin, km_etapas)]
-    configs += [(f"Reinstalar las {len(fuera)} fuera de línea", transicion.aplicar(C, plan_r), len(plan_r),
-                 sum(m for *_, m in plan_r) / 1000),
-                ("Óptima (lexicográfica)", Xl, len(plan), sum(m for *_, m in plan) / 1000)]
+    km_r = sum(m for *_, m in rein["plan"]) / 1000
+    n_r = len(rein["plan"])
+    configs = [("Hoy", C, 0, 0.0), (f"Reinstalar las {n_r} fuera de línea", rein["camaras"], n_r, km_r)]
+    configs += [(f"Reinstalar y etapa {nombre}", transicion.aplicar(rein["camaras"], pasos_de(n)), n_r + n, km_r + k)
+                for nombre, n, k in zip(NOMBRES_ETAPAS, fin, km_etapas)]
+    configs += [("Óptima (lexicográfica)", Xl, len(plan), sum(m for *_, m in plan) / 1000)]
     planes = pd.DataFrame([{"configuración": nombre, "traslados": t, "km por la red": k,
                             "cruces cubiertos": len(cob.cubiertos_por(N, X)),
                             "% de F": pct(len(cob.cubiertos_por(N, X)), len(F)), "cobertura %": pct(cob.cobertura(X, N, w))}
                            for nombre, X, t, k in configs])
-    assert abs(planes["cobertura %"].iloc[-2] - pct(fr)) < 1e-9
+    assert abs(planes["cobertura %"].iloc[1] - pct(rein["f"])) < 1e-9
     salidas.tabla(planes, tablas, "planes")
 
-    # Robustez (D8): el plan base medido con otros criterios, frente a lo actual y al óptimo de cada uno.
+    # Robustez: el plan base y la secuencia recomendada medidos con otros criterios, frente a lo actual y al
+    # óptimo de cada uno.
+    secuencia = transicion.aplicar(rein["camaras"], pasos_de(fin[0]))      # reinstalar y la etapa uno
     prev = cs.previos(c, N, "vías estratégicas", max_m=MAX_M)
     w_phi, ext = cob.descontar(w, prev, 0.5)
     criterios = [("Pesos iguales", N, {i: 1.0 for i in F}, 0.0)]
@@ -376,19 +423,21 @@ def validaciones(c, N, total, d, Xl, plan, pasos, fin, km_etapas, conteo, nombre
         infos.append({})
         _, fa = modelo.exacto(Na, wa, F, len(C), limite=LIMITE, info=infos[-1])
         t = sum(wa.values()) + base
-        hoy, plan_a, opt = (pct(cob.cobertura(C, Na, wa) + base, t), pct(cob.cobertura(Xl, Na, wa) + base, t),
-                            pct(fa + base, t))
-        filas.append({"criterio": nombre, "actual %": hoy, "plan base %": plan_a, "óptimo del criterio %": opt,
-                      "ganancia capturada %": 100 * validacion.captura(hoy, plan_a, opt)})
+        hoy, plan_a, sec = (pct(cob.cobertura(X, Na, wa) + base, t) for X in (C, Xl, secuencia))
+        opt = pct(fa + base, t)
+        filas.append({"criterio": nombre, "actual %": hoy, "plan base %": plan_a, "secuencia %": sec,
+                      "óptimo del criterio %": opt, "ganancia capturada %": 100 * validacion.captura(hoy, plan_a, opt),
+                      "ganancia capturada por la secuencia %": 100 * validacion.captura(hoy, sec, opt)})
     anotar("Robustez del plan: el óptimo de cada criterio", f"{len(criterios)} criterios, {len(C)} cámaras",
            juntar(infos))
     robustez = pd.DataFrame(filas)
-    salidas.tabla(robustez, tablas, "robustez", formato=columnas_latex(5.2, 4, 2.0),
+    salidas.tabla(robustez, tablas, "robustez", formato=columnas_latex(3.6, 6, 1.55),
                   encabezados={"criterio": "Criterio", "actual %": "Actual (%)", "plan base %": "Plan base (%)",
-                               "óptimo del criterio %": "Óptimo del criterio (%)",
-                               "ganancia capturada %": "Ganancia capturada (%)"})
+                               "secuencia %": "Secuencia (%)", "óptimo del criterio %": "Óptimo del criterio (%)",
+                               "ganancia capturada %": "Ganancia capturada por el plan base (%)",
+                               "ganancia capturada por la secuencia %": "Ganancia capturada por la secuencia (%)"})
 
-    # Traslados entre nodos de un mismo cruce físico (D16): nodos de F a ≤ CRUCE_FISICO_M m, encadenados.
+    # Traslados entre nodos de un mismo cruce físico: nodos de F a ≤ CRUCE_FISICO_M m, encadenados.
     grupo = validacion.grupos(G, F, CRUCE_FISICO_M)
     despues = transicion.aplicar(C, plan)
     assert set(despues) == Xl
@@ -402,7 +451,7 @@ def validaciones(c, N, total, d, Xl, plan, pasos, fin, km_etapas, conteo, nombre
                                       validacion.efectivos(C, despues, grupo)]})
     salidas.tabla(fisicos, tablas, "cruces_fisicos")
 
-    # ρ de Spearman con los nodos agrupados (D3): peso máximo y siniestros sumados de cada cruce físico.
+    # ρ de Spearman con los nodos agrupados: peso máximo y siniestros sumados de cada cruce físico.
     agrupados = None
     if conteo is not None:
         filas = []
@@ -611,7 +660,9 @@ def main():
                   lambda: {pct: transicion.voraz_intercambio(N, w, F, C, pct / 100 * total) for pct in DELTAS})
     salidas.tabla(pd.DataFrame([{"delta %": coma(k), "traslados": len(v) - 1, "f %": 100 * v[-1][-1] / total}
                                 for k, v in inter.items()]), tablas, "intercambio")
-    pasos, fin, km_etapas = plan_por_etapas(c, N, total, inter, nombres, tablas, figuras)
+    # La secuencia recomendada: reinstalar las fuera de línea y, desde ahí, el plan por etapas.
+    rein = reinstalar(c, N, total, nombres, tablas)
+    pasos, fin, km_etapas = plan_por_etapas(c, N, total, rein, nombres, tablas, figuras)
 
     salidas.figura_estado(G, pol, F, cams, figuras / "estado.png")
     salidas.mapa(G, pol, [(set(C) - Xl, dict(color="tab:red", markersize=22, label="Cámara que se mueve")),
@@ -701,7 +752,7 @@ def main():
     else:
         print(f"Sin siniestros: falta {SINIESTROS.relative_to(RAIZ).as_posix()} "
               "(se baja con python preprocesamiento/descargar_siniestros.py); se sigue sin esas tablas")
-    valid = validaciones(c, N, total, d, Xl, plan, pasos, fin, km_etapas, tab_s[2] if tab_s is not None else None, nombres, tablas)
+    valid = validaciones(c, N, total, d, Xl, plan, rein, pasos, fin, km_etapas, tab_s[2] if tab_s is not None else None, nombres, tablas)
 
     # Observabilidad: cuántos flujos de tramo se deducen con las cámaras (supuestos en uoct/observabilidad.py)
     dentro = {x for x, dat in G.nodes(data=True) if pol.contains(Point(dat["x"], dat["y"]))}
