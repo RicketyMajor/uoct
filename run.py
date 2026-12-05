@@ -2,7 +2,10 @@
 Escribe out/tablas, out/figuras y out/mapa.html, y contrasta con el Estado del proyecto.
 Caso base: R_BASE, peso por jerarquía, distancia aguas arriba (dirigida) y sin cobertura externa."""
 import argparse
+import json
+import os
 import platform
+import subprocess
 import sys
 import time
 from importlib.metadata import version
@@ -15,12 +18,18 @@ from shapely.geometry import Point
 
 from uoct import caso as cs
 from uoct import cobertura as cob
-from uoct import datos, grafo, modelo, salidas, transicion
+from uoct import datos, figuras_informe, grafo, modelo, salidas, transicion
 from uoct import observabilidad as obs
+from uoct import siniestros as sn
 
 RAIZ = Path(__file__).parent
 DATA, OUT = RAIZ / "data", RAIZ / "out"
 INVENTARIO = DATA / "Inventario_CCTV_RM_Actualizado_31-08-2026.xlsx"
+# Siniestros de CONASET (no van al repo): se bajan con  python preprocesamiento/descargar_siniestros.py.
+# Si el archivo no está, run.py lo dice en una línea y sigue sin las tablas de siniestros.
+SINIESTROS = DATA / "externos" / "conaset_siniestros_2020_2025_bbox_santiago.geojson"
+ANIO_RECIENTE = 2024                    # el último año cuyo informe anual de CONASET se consultó (para contrastar)
+MAX_M = 50                              # m: un siniestro o una cámara externa va a su cruce de F si está a ≤ MAX_M
 RADIOS = [0, 50, 100, 150, 200, 250, 300, 400]   # m, por la red (50–100: el alcance visual de Boldt et al., 2026)
 R_BASE = 300                            # m: el que usan Dell'Olmo et al. (2014) y Wheeler (2026); ver el informe
 SENTIDOS = {"aguas arriba": True, "sin sentido": False}   # distancia dirigida (caso base) o sin sentidos
@@ -34,6 +43,30 @@ ESTADO = {"F (cruces semaforizados)": 527, "C (cámaras)": 56, "C en línea": 43
 TIEMPOS = []                            # una fila por procedimiento medido
 
 
+def maquina_cpu():
+    """Nombre comercial del procesador, núcleos y memoria RAM en GB. En Windows se leen con CIM; si no se
+    puede, quedan el nombre que da platform y los procesadores lógicos de os.cpu_count()."""
+    if platform.system() == "Windows":
+        ps = ("$p = Get-CimInstance Win32_Processor | Select-Object -First 1; "
+              "$m = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory; "
+              "\"$($p.Name.Trim())|$($p.NumberOfCores)|$($p.NumberOfLogicalProcessors)|$m\"")
+        try:
+            salida = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+                                    timeout=60).stdout.strip()
+            nombre, fisicos, logicos, memoria = salida.split("|")
+            return nombre, f"{fisicos} físicos, {logicos} lógicos", f"{int(memoria) / 2**30:.0f}"
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    return platform.processor(), f"{os.cpu_count()} lógicos", "no disponible"
+
+
+def columnas_latex(primera_cm, n, ancho_cm):
+    """Columnas de LaTeX para una tabla ancha del informe: la primera de texto y n numéricas de ancho fijo,
+    para que los encabezados largos se partan en vez de salirse de la página."""
+    return (rf">{{\raggedright\arraybackslash}}p{{{primera_cm}cm}}"
+            + rf">{{\raggedleft\arraybackslash}}p{{{ancho_cm}cm}}" * n)
+
+
 def coma(x):
     return f"{x:g}".replace(".", ",")
 
@@ -42,21 +75,64 @@ def medir(procedimiento, configuracion, fn, *args, **kw):
     """Corre fn y anota sus segundos en la tabla de tiempos."""
     t0 = time.perf_counter()
     out = fn(*args, **kw)
-    TIEMPOS.append({"procedimiento": procedimiento, "configuración": configuracion,
-                    "segundos": time.perf_counter() - t0, "gap %": "—", "óptimo": "—"})
+    TIEMPOS.append({"procedimiento": procedimiento, "configuración": configuracion, "MILP": 0,
+                    "segundos": time.perf_counter() - t0, "máx. por MILP (s)": "",     # sin MILP: sin gap
+                    "gap %": "", "óptimo": ""})
     return out
 
 
 def anotar(procedimiento, configuracion, info):
-    """Anota un MILP con lo que informó HiGHS: segundos, gap y si probó el óptimo."""
-    TIEMPOS.append({"procedimiento": procedimiento, "configuración": configuracion, "segundos": info["segundos"],
+    """Anota uno o varios MILP con lo que informó HiGHS: cuántos, segundos (en total y el del más lento),
+    gap y si probó el óptimo."""
+    TIEMPOS.append({"procedimiento": procedimiento, "configuración": configuracion, "MILP": info.get("n", 1),
+                    "segundos": info["segundos"], "máx. por MILP (s)": info.get("max", info["segundos"]),
                     "gap %": 100 * info["gap"], "óptimo": "sí" if info["optimo"] else "no"})
 
 
 def juntar(infos):
-    """Varios MILP en una fila: los segundos sumados, el mayor gap y si todos son óptimos."""
-    return {"segundos": sum(i["segundos"] for i in infos), "gap": max(i["gap"] for i in infos),
-            "optimo": all(i["optimo"] for i in infos)}
+    """Varios MILP en una fila: cuántos, los segundos sumados y el del más lento, el mayor gap y si todos
+    son óptimos."""
+    return {"n": sum(i.get("n", 1) for i in infos), "segundos": sum(i["segundos"] for i in infos),
+            "max": max(i.get("max", i["segundos"]) for i in infos),
+            "gap": max(i["gap"] for i in infos), "optimo": all(i["optimo"] for i in infos)}
+
+
+# Las fases de la tabla resumida de tiempos (P4, K15): cada procedimiento de TIEMPOS va a la fase cuyo
+# prefijo calza con su nombre.
+FASES = [("Datos, red y distancias", ("Carga del caso", "Distancias por la red", "Siniestros (lectura")),
+         ("Cobertura máxima, exacto y voraz", ("Lexicográfica, 1.ª fase", "MCLP exacto (una fase)", "MCLP voraz")),
+         ("Transición, 2.ª fase lexicográfica con α", ("Lexicográfica, 2.ª fase",)),
+         ("Curva y plan con tope de traslados B", ("Curva f*(B)", "MCLP con a lo más B")),
+         ("Asignación húngara y voraz de intercambio", ("Asignación húngara", "Voraz de intercambio")),
+         ("Sensibilidad y escenarios (radio, sentido, peso, φ, siniestros)",
+          ("MCLP exacto y lexicográfica (sensibilidad)", "Lexicográfica con cobertura previa",
+           "MCLP con peso = siniestros")),
+         ("Observabilidad, voraz perezoso", ("Voraz de observabilidad",)),
+         ("Figuras del informe", ("Figuras del informe",))]
+
+
+def por_fase(tiempos, total):
+    """La tabla de tiempos resumida por fase: MILP resueltos, segundos, gap máximo y si todos son óptimos.
+    La última fila es run.py completo, con su tiempo total medido desde el inicio de main (sin las importaciones)."""
+    fase = [next((f for f, prefijos in FASES if p.startswith(prefijos)), None) for p in tiempos["procedimiento"]]
+    assert None not in fase, f"procedimiento sin fase: {tiempos['procedimiento'][fase.index(None)]}"
+    filas = []
+    for f, _ in FASES:
+        t = tiempos[[x == f for x in fase]]
+        milp = t[t["MILP"] > 0]
+        if t.empty:
+            continue
+        filas.append({"fase": f, "MILP resueltos": int(t["MILP"].sum()), "segundos": float(t["segundos"].sum()),
+                      "gap máximo %": float(milp["gap %"].max()) if len(milp) else "",
+                      "óptimo probado": ("sí" if (milp["óptimo"] == "sí").all() else "no") if len(milp) else ""})
+    # Lo que no se mide por procedimiento (escribir tablas y mapas, armar la red de observabilidad, …):
+    # la diferencia con el total, para que la columna sume.
+    filas.append({"fase": "Escritura de tablas y mapas, y pasos sin medir", "MILP resueltos": 0,
+                  "segundos": total - float(tiempos["segundos"].sum()), "gap máximo %": "", "óptimo probado": ""})
+    filas.append({"fase": "Total de run.py", "MILP resueltos": int(tiempos["MILP"].sum()), "segundos": total,
+                  "gap máximo %": float(tiempos.loc[tiempos["MILP"] > 0, "gap %"].max()),
+                  "óptimo probado": "sí" if (tiempos.loc[tiempos["MILP"] > 0, "óptimo"] == "sí").all() else "no"})
+    return pd.DataFrame(filas)
 
 
 def fila(R, peso, distancia, N, w, F, C, C_ef, infos=None):
@@ -75,14 +151,87 @@ def fila(R, peso, distancia, N, w, F, C, C_ef, infos=None):
             "traslados lexicográfica": len(Xl - set(C))}
 
 
+def tablas_siniestros(c, N, total, configs, tablas):
+    """Siniestros de CONASET (comentarios A5 y A8 del ayudante): qué fracción ocurre en cruces que las
+    cámaras ven, hoy y en la configuración óptima, y si el peso por jerarquía de cada cruce se ordena como
+    sus siniestros. Criterio y sensibilidad en uoct/siniestros.py."""
+    def leer_y_asignar():
+        s = sn.leer(SINIESTROS, c.pol, c.G.graph["crs"])
+        return s, sn.a_cruces(c.G, c.F, s, MAX_M)
+
+    s, cruce = medir("Siniestros (lectura, recorte con la comuna y asignación a cruces)",
+                     f"cruce de F más cercano a ≤ {MAX_M} m", leer_y_asignar)
+    reciente, en_F = s["anio"] == ANIO_RECIENTE, cruce.notna()
+    # Referencia: el MCLP con el número de siniestros de cada cruce como peso, con las mismas cámaras.
+    i_ref = {}
+    X_ref, _ = modelo.exacto(N, sn.por_cruce(cruce, c.F), c.F, len(c.C), limite=LIMITE, info=i_ref)
+    anotar("MCLP con peso = siniestros de cada cruce (referencia)", f"{len(c.C)} cámaras", i_ref)
+    configs = {**configs, f"Referencia (peso = siniestros), {len(c.C)} cámaras": X_ref}
+    filas = []
+    for nombre, X in configs.items():
+        cub, red = sn.cubiertos(cruce, N, X), sn.cubiertos_red(c.G, s, X, R_BASE)
+        filas.append({"configuración": nombre, "cobertura %": 100 * cob.cobertura(X, N, c.w) / total,
+                      "siniestros cubiertos": int(cub.sum()), "% de la comuna": 100 * cub.mean(),
+                      "% de los asignados a F": 100 * cub[en_F].mean(), f"% de la comuna, {ANIO_RECIENTE}": 100 * cub[reciente].mean(),
+                      "% de la comuna, por la red": 100 * red.mean()})
+    salidas.tabla(pd.DataFrame(filas), tablas, "siniestros", formato=columnas_latex(3.0, 6, 1.85))
+    # Dónde ocurren los siniestros respecto de la configuración de hoy (la consecuencia operacional, A5).
+    cub_hoy = sn.cubiertos(cruce, N, c.C)
+    hoy = {f"En cruces cubiertos por las {len(c.C)} cámaras": int(cub_hoy.sum()),
+           "En cruces semaforizados sin cobertura": int((en_F & ~cub_hoy).sum()),
+           f"A más de {MAX_M} m de un cruce semaforizado": int((~en_F).sum()),
+           "Total en la comuna": len(s)}
+    salidas.tabla(pd.DataFrame({"lugar": list(hoy), "siniestros": list(hoy.values()),
+                                "% de la comuna": [100 * v / len(s) for v in hoy.values()]}),
+                  tablas, "siniestros_hoy", formato=columnas_latex(7.0, 2, 2.2))
+
+    filas_r = []
+    for nombre, sel in [("todos, 2020 a 2025", s.index == s.index), (f"todos, {ANIO_RECIENTE}", reciente),
+                        ("con lesionados o fallecidos, 2020 a 2025", s["con_victimas"])]:
+        conteo = sn.por_cruce(cruce[sel], c.F)
+        rho, p = sn.spearman(c.w, conteo)
+        filas_r.append({"siniestros": nombre, "en cruces de F": int(cruce[sel].notna().sum()), "cruces": len(c.F),
+                        "cruces con alguno": sum(v > 0 for v in conteo.values()), "ρ de Spearman": rho,
+                        "p-valor": sn.texto_p(p)})
+    salidas.tabla(pd.DataFrame(filas_r), tablas, "siniestros_correlacion", decimales=2,
+                  formato=columnas_latex(4.2, 5, 1.7))
+
+    consulta = SINIESTROS.parent / "conaset_siniestros_consulta.json"
+    meta = json.loads(consulta.read_text(encoding="utf-8")) if consulta.exists() else {}
+    conteo = sn.por_cruce(cruce, c.F)
+    datos_s = {"Fecha de consulta": meta.get("fecha", "sin registro"),
+               "Registros descargados (envolvente de la comuna)": meta.get("registros", "sin registro"),
+               "Siniestros dentro de la comuna, 2020 a 2025": len(s),
+               "Año que se separa (el último con informe anual de CONASET consultado)": str(ANIO_RECIENTE),
+               f"De ellos, en {ANIO_RECIENTE}": int(reciente.sum()),
+               "Con lesionados o fallecidos": int(s["con_victimas"].sum()),
+               f"Asignados a un cruce de F (a ≤ {MAX_M} m)": int(en_F.sum()),
+               "Asignados a un cruce de F (%)": 100 * float(en_F.mean()),
+               "Anotados por CONASET en un cruce con semáforo funcionando": int(s["semaforo"].sum()),
+               "De los anotados en un cruce con semáforo, asignados a F (%)":
+                   100 * float((s["semaforo"] & en_F).sum() / s["semaforo"].sum()),
+               "De los asignados a F, anotados en un cruce con semáforo (%)":
+                   100 * float((s["semaforo"] & en_F).sum() / en_F.sum()),
+               "Cruces de F con al menos un siniestro": sum(v > 0 for v in conteo.values()),
+               "Máximo de siniestros en un cruce": max(conteo.values())}
+    salidas.tabla(pd.DataFrame({"indicador": list(datos_s), "valor": pd.Series(list(datos_s.values()), dtype=object)}),
+                  tablas, "siniestros_datos")
+    conteo_r = sn.por_cruce(cruce[reciente], c.F)
+    pd.DataFrame({"nodo": c.F, "peso_jerarquia": [c.w[i] for i in c.F], "siniestros": [conteo[i] for i in c.F],
+                  f"siniestros_{ANIO_RECIENTE}": [conteo_r[i] for i in c.F]}
+                 ).to_csv(tablas / "siniestros_por_cruce.csv", index=False)      # para la figura de dispersión
+    return pd.DataFrame(filas), pd.DataFrame(filas_r)
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
+    t0 = time.perf_counter()
     ap = argparse.ArgumentParser()
     ap.add_argument("--descargar", action="store_true", help="vuelve a bajar la red y los semáforos de OSM")
     if ap.parse_args().descargar:
         grafo.descargar(DATA)
 
-    c = medir("Carga del caso: red, F, cámaras y georreferencia por calles", "comuna de Santiago",
+    c = medir("Carga del caso (red, F, cámaras y georreferencia por calles)", "comuna de Santiago",
               cs.cargar, DATA, INVENTARIO)
     G, pol, F, cams, C, C_ef = c.G, c.pol, c.F, c.cams, c.C, c.C_ef
     tablas, figuras = OUT / "tablas", OUT / "figuras"
@@ -94,8 +243,22 @@ def main():
     control = pd.DataFrame({"indicador": list(ESTADO), "Estado del proyecto": list(ESTADO.values()),
                             "este prototipo": pd.Series([medido[k] for k in ESTADO], dtype=object)})
     salidas.tabla(control, tablas, "control")
-    tramos = [d["length"] for u, v, d in G.to_undirected().edges(data=True)
-              if pol.contains(Point(G.nodes[u]["x"], G.nodes[u]["y"])) and pol.contains(Point(G.nodes[v]["x"], G.nodes[v]["y"]))]
+    calles_dentro = [d for u, v, d in G.to_undirected().edges(data=True)
+                     if pol.contains(Point(G.nodes[u]["x"], G.nodes[u]["y"]))
+                     and pol.contains(Point(G.nodes[v]["x"], G.nodes[v]["y"]))]
+    tramos = [d["length"] for d in calles_dentro]
+    # Los valores q(c) del peso por jerarquía (ec. 1 del informe): cuatro niveles y cuántos tramos de la comuna
+    # caen en cada uno.
+    por_q = {}
+    for clase, q in cob.FLUJO_CLASE.items():
+        por_q.setdefault(q, []).append(clase)
+    n_q = pd.Series([cob.flujo_clase(d.get("highway")) for d in calles_dentro]).value_counts()
+    salidas.tabla(pd.DataFrame([{"clases de OpenStreetMap (y sus enlaces _link)": ", ".join(cl), "veh/día": q,
+                                 "tramos de la comuna": int(n_q.get(q, 0))} for q, cl in por_q.items()]
+                               + [{"clases de OpenStreetMap (y sus enlaces _link)": "las demás (residential, "
+                                   "unclassified, service y otras)", "veh/día": cob.FLUJO_RESTO,
+                                   "tramos de la comuna": int(n_q.get(cob.FLUJO_RESTO, 0))}]),
+                  tablas, "pesos_clase")
     inv = datos.leer_inventario(INVENTARIO).dropna(subset=["lat", "lon"])
     dentro_pol = gpd.GeoSeries(gpd.points_from_xy(inv["lon"], inv["lat"]), crs=4326).to_crs(G.graph["crs"]).within(pol)
     ajenas = int((dentro_pol.to_numpy() & (inv["comuna"].fillna("") != "Santiago").to_numpy()).sum())
@@ -133,7 +296,9 @@ def main():
     anotar("MCLP exacto y lexicográfica (sensibilidad)", f"{len(filas)} combinaciones de R, sentido y peso",
            juntar(infos_sens))
     sens = pd.DataFrame(filas)
-    salidas.tabla(sens, tablas, "sensibilidad")
+    salidas.tabla(sens, tablas, "sensibilidad", formato="rll" + r">{\raggedleft\arraybackslash}p{1.45cm}" * 6,
+                  encabezados={"f(C) %": "actual %", "f(C en línea) %": "actual en línea %", "exacto %": "óptima %",
+                               "brecha voraz %": "brecha del voraz %", "traslados lexicográfica": "traslados"})
 
     # Datos procesados (versionados en data/procesados/): lo que el modelo usa, sin correr OSM.
     proc = DATA / "procesados"
@@ -179,7 +344,7 @@ def main():
     sens_F.to_csv(tablas / "sensibilidad_F_completa.csv", index=False)   # con la brecha y el mapeo
     salidas.tabla(sens_F[["F", "|F|", "cruces con cámara", "peso", "f(C) %", "voraz %", "exacto %", "traslados lexicográfica"]]
                   .rename(columns={"f(C) %": "actual %", "exacto %": "óptimo %", "traslados lexicográfica": "traslados"}),
-                  tablas, "sensibilidad_F")
+                  tablas, "sensibilidad_F", encabezados={"óptimo %": "óptima %"})
 
     # Caso base: R_BASE, peso por jerarquía, distancia aguas arriba, sin cobertura externa
     N = medir("Distancias por la red (Dijkstra con corte)", f"aguas arriba, R = {R_BASE} m (caso base)",
@@ -196,13 +361,14 @@ def main():
             X, f, quedan = modelo.lexicografico(N, w, F, len(CC), set(CC), alfa=alfa, limite=LIMITE, info=info)
             lex[nombre, alfa] = (X, f, quedan, info)
             if alfa == 1.0:
-                anotar("Lexicográfica, 1.ª fase: MCLP exacto (f*)", nombre, info["fase1"])
+                anotar("Lexicográfica, 1.ª fase (MCLP exacto, f*)", nombre, info["fase1"])
             anotar(f"Lexicográfica, 2.ª fase con α = {coma(alfa)}", nombre, info["fase2"])
             filas_a.append({"cámaras": nombre, "α": coma(alfa), "f %": 100 * f / total, "traslados": len(X - set(CC)),
                             "se quedan": quedan, "segundos 2.ª fase": info["fase2"]["segundos"],
                             "gap 2.ª fase %": 100 * info["fase2"]["gap"],
                             "óptimo 2.ª fase": "sí" if info["fase2"]["optimo"] else "no"})
-    salidas.tabla(pd.DataFrame(filas_a), tablas, "alfa", decimales=2)
+    salidas.tabla(pd.DataFrame(filas_a), tablas, "alfa", decimales=2, formato=columnas_latex(2.2, 7, 1.6),
+                  encabezados={"f %": "cobertura %"})
 
     # Escenario de 43 cámaras (KS): solo las en línea, p = 43, frente a las 56.
     filas_43 = []
@@ -216,7 +382,8 @@ def main():
                          "traslados": len(X - set(CC)), "segundos": i["segundos"], "gap %": 100 * i["gap"],
                          "óptimo probado": "sí" if i["optimo"] else "no"})
     esc43 = pd.DataFrame(filas_43)
-    salidas.tabla(esc43, tablas, "escenario_43", decimales=2)
+    salidas.tabla(esc43, tablas, "escenario_43", decimales=2, formato=columnas_latex(2.2, 8, 1.4),
+                  encabezados={"f(actual) %": "actual %", "óptimo %": "óptima %"})
 
     Xl, fl, quedan, _ = lex[f"{len(C)} cámaras", 1.0]
     ie = {}
@@ -224,7 +391,7 @@ def main():
     anotar("MCLP exacto (una fase)", f"{len(C)} cámaras", ie)
     ic = {}
     curva = modelo.curva_B(N, w, F, len(C), set(C), len(Xl - set(C)), limite=LIMITE, info=ic)
-    anotar("Curva f*(B): un MCLP con a lo más B traslados por cada B", f"B = 0 a {len(Xl - set(C))}, {len(C)} cámaras", ic)
+    anotar("Curva f*(B), un MCLP con a lo más B traslados por cada B", f"B = 0 a {len(Xl - set(C))}, {len(C)} cámaras", ic)
     salidas.tabla(pd.DataFrame([(B, 100 * f / total) for B, f in curva], columns=["B", "f*(B) %"]), tablas, "curva")
     plan = medir("Asignación húngara (qué cámara va a dónde)", f"{len(Xl - set(C))} traslados de la lexicográfica",
                  transicion.hungaro, G, transicion.por_mover(C, Xl), sorted(Xl - set(C)))
@@ -271,14 +438,27 @@ def main():
                           ("Configuración objetivo", Xl, "blue")], OUT / "mapa.html",
                       flechas=[(o, dd) for o, dd, _ in plan])
 
-    # Cobertura previa (KS): cruces que la UOCT ya ve por las cámaras municipales. Sin ubicaciones,
-    # el escenario «vías estratégicas» (Oficio 38989/2026) pone una en cada cruce troncal o primario.
-    escenarios = [("ninguno", 0.0)] + [("vías estratégicas", phi) for phi in PHIS]
+    # Cobertura previa (KS, K4): cruces que la UOCT ya ve por cámaras que no son suyas. Sin ubicaciones,
+    # el escenario «vías estratégicas» (Oficio 38989/2026) pone una cámara municipal en cada cruce troncal
+    # o primario; «autopistas», las de las concesionarias dentro de la comuna (en el inventario, sin
+    # rótulo de comuna), cada una en su cruce de F a ≤ MAX_M m. Las dos son cotas superiores.
+    escenarios = [("ninguno", 0.0)] + [(e, phi) for e in ("vías estratégicas", "autopistas") for phi in PHIS]
+    au = cs.leer_autopistas()
+    nodos_au, metros_au = cs.en_cruces(c, au, MAX_M)
+    salidas.tabla(pd.DataFrame({"indicador": ["Cámaras de autopista dentro de la comuna (sin rótulo de comuna)",
+                                              "De ellas, en línea", f"A ≤ {MAX_M} m de un cruce de F",
+                                              "Cruces de F donde quedan",
+                                              "Distancia mediana al cruce de F más cercano (m)"],
+                                "valor": pd.Series([len(au), int(au["en_linea"].sum()),
+                                                    sum(n is not None for n in nodos_au),
+                                                    len({n for n in nodos_au if n is not None}),
+                                                    round(float(pd.Series(metros_au).median()), 1)], dtype=object)}),
+                  tablas, "autopistas")
     if cs.MUNICIPALES.exists():
         escenarios += [("ubicaciones reales", phi) for phi in PHIS]
     filas_p, infos_p, liberadas = [], [], []
     for esc, phi in escenarios:
-        prev = cs.previos(c, N, esc)
+        prev = cs.previos(c, N, esc, max_m=MAX_M)
         wp, ext = cob.descontar(w, prev, phi)
         info = {}
         X, fp, _ = modelo.lexicografico(N, wp, F, len(C), set(C), limite=LIMITE, info=info)
@@ -287,7 +467,7 @@ def main():
         sale = [o for o in mov if o in prev]
         liberadas += [{"escenario": esc, "φ": coma(phi), "nodo": o,
                        "cámaras en el cruce": " / ".join(cams.loc[cams["nodo"] == o, "nombre"])} for o in sorted(set(sale))]
-        filas_p.append({"escenario": esc, "φ": coma(phi) if esc != "ninguno" else "—", "cruces ya cubiertos": len(prev),
+        filas_p.append({"escenario": esc, "φ": coma(phi), "cruces ya cubiertos": len(prev),
                         "cobertura externa %": 100 * ext / total,
                         "f(actual) %": 100 * (cob.cobertura(C, N, wp) + ext) / total,
                         "óptimo %": 100 * (fp + ext) / total, "traslados": len(X - set(C)),
@@ -296,9 +476,19 @@ def main():
     anotar("Lexicográfica con cobertura previa (las dos fases)", f"{len(escenarios)} escenarios, {len(C)} cámaras",
            juntar(infos_p))
     prev_df = pd.DataFrame(filas_p)
-    salidas.tabla(prev_df, tablas, "previos")
+    salidas.tabla(prev_df, tablas, "previos", formato=columnas_latex(2.6, 8, 1.4),
+                  encabezados={"f(actual) %": "actual %", "óptimo %": "óptima %"})
     pd.DataFrame(liberadas, columns=["escenario", "φ", "nodo", "cámaras en el cruce"]).to_csv(
         tablas / "previos_camaras.csv", index=False)
+
+    n56, n43 = grupos
+    tab_s = None
+    if SINIESTROS.exists():
+        tab_s = tablas_siniestros(c, N, total, {f"Hoy, {n56}": C, f"Hoy, {n43}": C_ef, f"Óptima, {n56}": Xl,
+                                                f"Óptima, {n43}": lex[n43, 1.0][0]}, tablas)
+    else:
+        print(f"Sin siniestros: falta {SINIESTROS.relative_to(RAIZ).as_posix()} "
+              "(se baja con python preprocesamiento/descargar_siniestros.py); se sigue sin esas tablas")
 
     # Observabilidad: cuántos flujos de tramo se deducen con las cámaras (supuestos en uoct/observabilidad.py)
     dentro = {x for x, dat in G.nodes(data=True) if pol.contains(Point(dat["x"], dat["y"]))}
@@ -329,13 +519,28 @@ def main():
     salidas.mapa_tramos(G, pol, base, Xo, figuras / "observabilidad_voraz.png",
                         f"Flujos de tramo con {len(Xo)} cámaras del voraz de observabilidad")
 
-    # Tiempos y gaps de todos los procedimientos (KS), con la máquina y las versiones.
+    # Figuras del informe: las que se dibujan desde las tablas ya escritas (out/tablas/*.csv) y el diagrama
+    # de la arquitectura (el interactivo, para presentar, está en informe/arquitectura/).
+    medir("Figuras del informe (arquitectura, curva α, escenarios, cobertura previa y siniestros)",
+          "desde out/tablas", figuras_informe.todas, tablas, figuras)
+
+    # Tiempos y gaps de todos los procedimientos (KS), con la máquina, las versiones y el total de run.py.
     tiempos = pd.DataFrame(TIEMPOS)
-    salidas.tabla(tiempos, tablas, "tiempos", decimales=2)
-    maquina = pd.DataFrame({"dato": ["procesador", "sistema", "Python", "HiGHS (highspy)", "Pyomo",
-                                     "tope de tiempo por MILP (s)", "gap exigido"],
-                            "valor": [platform.processor(), platform.platform(), platform.python_version(),
-                                      version("highspy"), version("pyomo"), str(LIMITE), "0"]})
+    salidas.tabla(tiempos, tablas, "tiempos", decimales=2,
+                  formato=r">{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{3.6cm}rrrrl")
+    total_run = time.perf_counter() - t0
+    salidas.tabla(por_fase(tiempos, total_run), tablas, "tiempos_fases", decimales=2,
+                  formato=columnas_latex(6.4, 4, 2.0))
+    cpu, nucleos, memoria = maquina_cpu()
+    maquina = pd.DataFrame({"dato": ["procesador", "núcleos", "memoria RAM (GB)", "sistema", "Python",
+                                     "HiGHS (highspy)", "Pyomo",
+                                     "tope de tiempo por MILP (s)", "gap exigido", "tiempo total de run.py (s)",
+                                     "MILP del caso base: variables binarias x",
+                                     "MILP del caso base: variables continuas y",
+                                     "MILP del caso base: restricciones"],
+                            "valor": [cpu, nucleos, memoria, platform.platform(), platform.python_version(),
+                                      version("highspy"), version("pyomo"), str(LIMITE), "0", salidas.numero(total_run, 1),
+                                      str(len(F)), str(len(N)), str(len(N) + 1)]})
     salidas.tabla(maquina, tablas, "tiempos_maquina")
 
     pd.set_option("display.width", 250)
@@ -349,6 +554,9 @@ def main():
     print(esc43.round(2).to_string(index=False))
     print(pd.DataFrame(filas_a).round(2).to_string(index=False))
     print(prev_df.round(1).to_string(index=False))
+    if tab_s is not None:
+        print(tab_s[0].round(1).to_string(index=False))
+        print(tab_s[1].round(2).to_string(index=False))
     print(observ.round(1).to_string(index=False))
     print(f"Voraz de observabilidad: {len(curva_o)} cámaras llegan al {100 * curva_o[-1][1] / rc:.1f} % del rango "
           f"({rc} flujos independientes en {len(base.u)} tramos)")

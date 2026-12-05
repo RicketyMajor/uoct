@@ -1,4 +1,5 @@
 """Tablas (csv y LaTeX) y figuras del informe."""
+import re
 from pathlib import Path
 
 import contextily as cx
@@ -7,19 +8,40 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
 import osmnx as ox  # noqa: E402
 from shapely.geometry import Point  # noqa: E402
 
 from .mapa import mapa_folium  # noqa: E402
 
 
-def tabla(df, carpeta, nombre, decimales=1):
+def numero(v, decimales=1):
+    """Una celda para el informe, como las cifras de la prosa: punto de miles y coma decimal
+    (2948 → «2.948»; 45,97 → «46,0» con un decimal); sí/no en vez de True/False; el resto, tal cual."""
+    if isinstance(v, (bool, np.bool_)):
+        return "sí" if v else "no"
+    if isinstance(v, (int, np.integer)):
+        return f"{v:,}".replace(",", ".")
+    if isinstance(v, (float, np.floating)):
+        return f"{v:,.{decimales}f}".replace(",", " ").replace(".", ",").replace(" ", ".")
+    return str(v)
+
+
+def tabla(df, carpeta, nombre, decimales=1, formato=None, encabezados=None):
+    """CSV y .tex de una tabla. `formato` es la especificación de columnas de LaTeX (p. ej. con p{…}
+    para que los encabezados largos se partan); por omisión, una «l» por columna. `encabezados`
+    renombra columnas solo en el .tex (el CSV conserva los nombres que leen sincronizar.py y las
+    figuras). En el .tex los números van con punto de miles y coma decimal, salvo en las columnas de
+    nodos de OSM (identificadores)."""
     carpeta = Path(carpeta)
     carpeta.mkdir(parents=True, exist_ok=True)
     df.to_csv(carpeta / f"{nombre}.csv", index=False)
-    # Todo a texto con coma decimal: el `decimal` de pandas falla con columnas de enteros.
-    tex = df.apply(lambda col: col.map(lambda v: f"{v:.{decimales}f}".replace(".", ",") if isinstance(v, float) else str(v)))
-    (carpeta / f"{nombre}.tex").write_text(tex.to_latex(index=False, escape=True), encoding="utf-8")
+    # Todo a texto a mano: el `decimal` de pandas falla con columnas de enteros.
+    es_nodo = re.compile(r"^nodo(?!s)|\(nodo\)")        # «nodo», «nodo por GPS», «desde (nodo)»; no «nodos (…)» ni «metros GPS-nodo»
+    tex = df.apply(lambda col: col.map(str if es_nodo.search(str(col.name)) else lambda v: numero(v, decimales)))
+    tex = tex.rename(columns=encabezados or {})
+    (carpeta / f"{nombre}.tex").write_text(tex.to_latex(index=False, escape=True, column_format=formato),
+                                          encoding="utf-8")
 
 
 def puntos(G, nodos):
