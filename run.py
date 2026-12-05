@@ -234,11 +234,7 @@ def main():
     salidas.tabla(pd.DataFrame([{"delta %": coma(k), "traslados": len(v) - 1, "f %": 100 * v[-1][-1] / total}
                                 for k, v in inter.items()]), tablas, "intercambio")
 
-    fuera = set(cams.loc[~cams["en_linea"], "nodo"])
-    salidas.mapa(G, pol, [(F, dict(color="#bbbbbb", markersize=6, label=f"Cruces semaforizados (F = {len(F)})")),
-                          (set(C_ef), dict(color="tab:green", markersize=22, label="Cámara en línea")),
-                          (fuera, dict(color="tab:red", markersize=22, marker="x", label="Cámara fuera de línea"))],
-                 figuras / "estado.png", "Situación actual")
+    salidas.figura_estado(G, pol, F, cams, figuras / "estado.png")
     salidas.mapa(G, pol, [(set(C) - Xl, dict(color="tab:red", markersize=22, label="Cámara que se mueve")),
                           (set(C) & Xl, dict(color="tab:green", markersize=22, label="Cámara que se queda")),
                           (Xl - set(C), dict(color="tab:blue", markersize=22, marker="^", label="Ubicación nueva"))],
