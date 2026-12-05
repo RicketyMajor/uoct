@@ -5,3 +5,5 @@ cache/
 *.pyc
 preprocesamiento/resultados/*.graphml
 UOCT-FPS-*.zip
+data/externos/
+informe/arquitectura/arquitectura.*.json
