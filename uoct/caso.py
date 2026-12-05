@@ -8,7 +8,7 @@ import pandas as pd
 from scipy.spatial import cKDTree
 
 from . import cobertura as cob
-from . import datos, georef, grafo
+from . import datos, georef, grafo, modelo, transicion
 
 # Ubicaciones de las cámaras municipales que ve la UOCT, si algún día se obtienen (columnas lat, lon).
 MUNICIPALES = Path(__file__).resolve().parent.parent / "data" / "procesados" / "camaras_municipales.csv"
@@ -68,3 +68,54 @@ def previos(caso, N, escenario, ruta=MUNICIPALES):
     if escenario == "ubicaciones reales":
         return cob.cubiertos_por(N, municipales(caso, ruta))
     raise ValueError(f"Escenario desconocido: {escenario!r}; los posibles son {', '.join(ESCENARIOS)}")
+
+
+def _latlon(G, nodos):
+    """(lat, lon) de cada nodo, para el mapa."""
+    p = gpd.GeoSeries(gpd.points_from_xy([G.nodes[n]["x"] for n in nodos], [G.nodes[n]["y"] for n in nodos]),
+                      crs=G.graph["crs"]).to_crs(4326)
+    return {n: (q.y, q.x) for n, q in zip(nodos, p)}
+
+
+def resolver(caso, solo_en_linea=False, R=300, dirigida=True, alfa=1.0, escenario="ninguno", phi=0.5, B=None,
+             limite=None):
+    """Un escenario de la app de punta a punta, sin dibujar nada. La configuración objetivo es la
+    lexicográfica con f ≥ α·f* o, con B, la de máxima cobertura con a lo más B traslados; el húngaro
+    dice qué cámara va a dónde. Las coberturas van en % del peso total de F y cuentan la de las cámaras
+    municipales del escenario. Devuelve también el plan con las calles de cada cruce y los puntos del mapa."""
+    C = caso.C_ef if solo_en_linea else caso.C
+    N = vecindad(caso, R, dirigida)
+    prev = previos(caso, N, escenario)
+    w, base = cob.descontar(caso.w, prev, phi)
+    total = sum(caso.w.values())
+    if B is None:
+        info = {}
+        X, f, _ = modelo.lexicografico(N, w, caso.F, len(C), set(C), alfa=alfa, limite=limite, info=info)
+        infos = [info["fase1"], info["fase2"]]
+    else:
+        infos = [{}]
+        X, f = modelo.exacto(N, w, caso.F, len(C), set(C), B, limite, infos[0])
+    nuevas = sorted(X - set(C))
+    plan = transicion.hungaro(caso.G, transicion.por_mover(C, X), nuevas) if nuevas else []
+    nombres = georef.nombres_por_nodo(caso.G)
+
+    def calles(n):
+        return " / ".join(sorted(nombres[n])) if n in nombres else "sin nombre en OSM"
+
+    ll = _latlon(caso.G, caso.F)
+    capas = [("Cruce semaforizado", caso.F), ("Cruce ya visto por cámaras municipales", sorted(prev)),
+             ("Cámara que se queda", sorted(set(C) & X)), ("Cámara que se mueve", sorted(set(C) - X)),
+             ("Ubicación nueva", nuevas)]
+    return {"cobertura_hoy": 100 * (cob.cobertura(C, N, w) + base) / total,
+            "cobertura_plan": 100 * (f + base) / total,
+            "cobertura_externa": 100 * base / total,
+            "camaras": len(C), "ubicaciones": len(set(C)),
+            "traslados": len(nuevas), "se_quedan": len(X & set(C)),
+            "km": sum(m for *_, m in plan) / 1000,
+            "segundos": sum(i["segundos"] for i in infos),
+            "gap": max(i["gap"] for i in infos),
+            "optimo": all(i["optimo"] for i in infos),
+            "plan": pd.DataFrame([(calles(o), calles(d), m) for o, d, m in plan], columns=["desde", "hasta", "metros"]),
+            "puntos": pd.DataFrame([(capa, *ll[n], calles(n)) for capa, nodos in capas for n in nodos],
+                                   columns=["capa", "lat", "lon", "calles"]),
+            "flechas": pd.DataFrame([(*ll[o], *ll[d]) for o, d, _ in plan], columns=["lat0", "lon0", "lat1", "lon1"])}

@@ -2,7 +2,7 @@ import geopandas as gpd
 import pandas as pd
 import pytest
 
-from uoct.caso import Caso, previos, vecindad
+from uoct.caso import Caso, previos, resolver, vecindad
 
 from .test_georef import red_chica
 
@@ -36,3 +36,28 @@ def test_previos_con_ubicaciones_reales(tmp_path):
     pd.DataFrame({"lat": xy.y, "lon": xy.x}).to_csv(ruta, index=False)
     # la primera cae a 7 m del nodo 2, que cubre a los que están a ≤ 100 m; la segunda, a más de 400 m de F
     assert previos(c, N, "ubicaciones reales", ruta=ruta) == {1, 2, 3, 4}
+
+
+def test_resolver_da_coberturas_plan_con_calles_y_mapa():
+    c = caso_chico()   # a ≤ 100 m, la cámara en 2 ve los cruces 1, 2, 3 y 4; la de hoy, en 3, ve 2, 3 y 5
+    r = resolver(c, R=100)
+    assert r["cobertura_hoy"] == pytest.approx(60) and r["cobertura_plan"] == pytest.approx(80)
+    assert r["traslados"] == 1 and r["se_quedan"] == 0 and r["optimo"] and r["gap"] <= 1e-9
+    assert r["plan"].to_dict("records") == [{"desde": "Avenida Libertador Bernardo O'Higgins / Santa Rosa",
+                                             "hasta": "Avenida Libertador Bernardo O'Higgins / Avenida Vicuña Mackenna",
+                                             "metros": 100.0}]
+    capas = r["puntos"].groupby("capa").size().to_dict()
+    assert capas == {"Cruce semaforizado": 5, "Cámara que se mueve": 1, "Ubicación nueva": 1}
+    assert r["puntos"]["lat"].between(-34, -33).all() and r["puntos"]["lon"].between(-71, -70).all()
+    assert len(r["flechas"]) == 1
+
+
+def test_resolver_con_limite_de_traslados_y_cobertura_previa():
+    c = caso_chico()
+    r = resolver(c, R=100, B=0)
+    assert r["traslados"] == 0 and r["cobertura_plan"] == pytest.approx(60) and r["plan"].empty
+    c.G.edges[3, 5, 0]["highway"] = "primary"            # los cruces 3 y 5 pasan a ser troncales
+    r = resolver(c, R=100, escenario="vías estratégicas", phi=1.0)
+    assert r["cobertura_externa"] == pytest.approx(60)   # una cámara municipal en 3 y otra en 5 ven 2, 3 y 5
+    assert r["cobertura_plan"] == pytest.approx(100)     # la de la UOCT se va a 2 y ve 1 y 4, los que faltan
+    assert set(r["puntos"]["capa"]) >= {"Cruce ya visto por cámaras municipales"}

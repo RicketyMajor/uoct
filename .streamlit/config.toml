@@ -1,0 +1,7 @@
+[browser]
+# Streamlit manda estadísticas de uso por defecto; la app no las necesita.
+gatherUsageStats = false
+
+[client]
+# En la app pública, un error no muestra la traza del código.
+showErrorDetails = false
