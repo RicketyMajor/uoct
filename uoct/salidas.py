@@ -9,6 +9,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+from matplotlib import patheffects  # noqa: E402
 import osmnx as ox  # noqa: E402
 from shapely.geometry import Point  # noqa: E402
 
@@ -27,29 +28,45 @@ def numero(v, decimales=1):
     return str(v)
 
 
-def tabla(df, carpeta, nombre, decimales=1, formato=None, encabezados=None):
+def tabla(df, carpeta, nombre, decimales=1, formato=None, encabezados=None, solo_csv=(), reglas=()):
     """CSV y .tex de una tabla. `formato` es la especificación de columnas de LaTeX (p. ej. con p{…}
     para que los encabezados largos se partan); por omisión, una «l» por columna. `encabezados`
     renombra columnas solo en el .tex (el CSV conserva los nombres que leen sincronizar.py y las
     figuras). En el .tex los números van con punto de miles y coma decimal, salvo en las columnas de
-    nodos de OSM (identificadores)."""
+    nodos de OSM (identificadores). `decimales` es un número o {columna: decimales} (las demás, 1).
+    Las columnas de `solo_csv` no van al .tex, y `reglas` pone un \\midrule después de esas filas
+    (contadas desde 1)."""
     carpeta = Path(carpeta)
     carpeta.mkdir(parents=True, exist_ok=True)
     df.to_csv(carpeta / f"{nombre}.csv", index=False)
     # Todo a texto a mano: el `decimal` de pandas falla con columnas de enteros.
     es_nodo = re.compile(r"^nodo(?!s)|\(nodo\)")        # «nodo», «nodo por GPS», «desde (nodo)»; no «nodos (…)» ni «metros GPS-nodo»
-    tex = df.apply(lambda col: col.map(str if es_nodo.search(str(col.name)) else lambda v: numero(v, decimales)))
-    tex = tex.rename(columns=encabezados or {})
-    (carpeta / f"{nombre}.tex").write_text(tex.to_latex(index=False, escape=True, column_format=formato),
-                                          encoding="utf-8")
+
+    def texto(col):
+        if es_nodo.search(str(col.name)):
+            return col.map(str)
+        d = decimales.get(col.name, 1) if isinstance(decimales, dict) else decimales
+        return col.map(lambda v: numero(v, d))
+
+    tex = df.drop(columns=list(solo_csv)).apply(texto).rename(columns=encabezados or {})
+    latex = tex.to_latex(index=False, escape=True, column_format=formato)
+    if reglas:
+        lineas = latex.splitlines()
+        primera = lineas.index(r"\midrule") + 1           # la primera fila de datos
+        for k in sorted(reglas, reverse=True):
+            if 0 < k < len(df):
+                lineas.insert(primera + k, r"\midrule")
+        latex = "\n".join(lineas) + "\n"
+    (carpeta / f"{nombre}.tex").write_text(latex, encoding="utf-8")
 
 
 def puntos(G, nodos):
     return gpd.GeoDataFrame(geometry=[Point(G.nodes[n]["x"], G.nodes[n]["y"]) for n in nodos], crs=G.graph["crs"])
 
 
-def mapa(G, poligono, capas, ruta, titulo, flechas=()):
-    """capas: [(nodos, estilo de GeoDataFrame.plot con label)]; flechas: [(origen, destino)]."""
+def mapa(G, poligono, capas, ruta, titulo, flechas=(), etiquetas=()):
+    """capas: [(nodos, estilo de GeoDataFrame.plot con label)]; flechas: [(origen, destino)];
+    etiquetas: [(nodo, texto)], p. ej. el número de cada traslado junto a su destino."""
     fig, ax = plt.subplots(figsize=(8, 8))
     ox.plot_graph(G, ax=ax, node_size=0, edge_color="#9a9a9a", edge_linewidth=0.4,
                   bgcolor="white", show=False, close=False)
@@ -59,6 +76,10 @@ def mapa(G, poligono, capas, ruta, titulo, flechas=()):
     for o, d in flechas:
         ax.annotate("", xy=(G.nodes[d]["x"], G.nodes[d]["y"]), xytext=(G.nodes[o]["x"], G.nodes[o]["y"]),
                     arrowprops=dict(arrowstyle="->", color="tab:red", lw=1))
+    for n, texto in etiquetas:
+        ax.annotate(texto, (G.nodes[n]["x"], G.nodes[n]["y"]), xytext=(4, 4), textcoords="offset points",
+                    fontsize=9, fontweight="bold", color="black",
+                    path_effects=[patheffects.withStroke(linewidth=2.5, foreground="white")])
     x0, y0, x1, y1 = poligono.bounds
     ax.set_xlim(x0 - 150, x1 + 150)
     ax.set_ylim(y0 - 150, y1 + 150)
