@@ -5,3 +5,47 @@ gatherUsageStats = false
 [client]
 # En la app pública, un error no muestra la traza del código.
 showErrorDetails = false
+# Oculta las opciones de desarrollador y deja las de quien mira, incluido el selector de tema
+# («minimal» lo ocultaría).
+toolbarMode = "viewer"
+
+# Paleta de las láminas. Sin «base», la app sigue al tema del sistema y quien la mira lo cambia en
+# ⋮ → Settings. Los colores del mapa están en uoct/mapa.py.
+[theme]
+font = "sans-serif"                                   # Source Sans, la de Streamlit
+headingFontSizes = ["1.875rem", "1.25rem", "1rem"]    # h1 título, h2 secciones, h3 bloques de la barra
+metricValueFontSize = "2.25rem"
+metricValueFontWeight = 600                           # como las cifras de la maqueta; «71,1 %» va a 700 por CSS
+baseRadius = "0.5rem"
+paddingTop = "0"                                      # se suma al alto del encabezado (60 px): título a 60 px
+
+[theme.sidebar]
+paddingTop = "0"                                      # «Escenario» a la altura del título
+
+[theme.light]
+primaryColor = "#FF4B4B"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F6F6F6"
+textColor = "#191919"
+borderColor = "#D0D0D0"
+blueColor = "#257DE0"                                 # la respuesta: la ubicación nueva y la mejora
+blueTextColor = "#1B64BE"
+blueBackgroundColor = "#EAF2FC"
+
+[theme.light.sidebar]
+backgroundColor = "#F6F6F6"
+secondaryBackgroundColor = "#FFFFFF"
+primaryColor = "#D23434"                              # 4,54:1 sobre #F6F6F6: el número sobre el deslizador
+
+[theme.dark]
+primaryColor = "#FF4B4B"
+backgroundColor = "#191919"
+secondaryBackgroundColor = "#212121"
+textColor = "#EFEFEF"
+borderColor = "#444444"
+blueColor = "#4B9BF2"
+blueTextColor = "#84B9F3"
+
+[theme.dark.sidebar]
+backgroundColor = "#212121"
+secondaryBackgroundColor = "#191919"
