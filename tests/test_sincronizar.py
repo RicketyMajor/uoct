@@ -113,6 +113,37 @@ def test_cada_macro_coincide_con_su_celda(tmp_path):
         assert abs(numero(macros[nombre]) - valor) <= 0.5 * 10 ** -decimales + 1e-9, (nombre, macros[nombre], valor)
 
 
+def test_estan_las_macros_nuevas_del_informe_final():
+    """Los nombres de las macros que usa el texto del informe final: no se renombran."""
+    nuevas = {"trasladosEtapaUno", "cobEtapaUno", "kmEtapaUno", "trasladosEtapaDos", "cobEtapaDos", "kmEtapaDos",
+              "trasladosEtapaTres", "cobEtapaTres", "sorteosAzar", "cobAzarMedia", "cobAzarInferior",
+              "cobAzarSuperior", "sorteosSuperados", "pesoMedioConCamara", "pesoMedioSinCamara",
+              "siniestrosMedioConCamara", "siniestrosMedioSinCamara", "criteriosRobustez", "capturaMinima",
+              "capturaMaxima", "cobReinstalar", "crucesCubiertosHoy", "crucesCubiertosOptima",
+              "crucesCubiertosEtapaDos", "trasladosMismoCruce", "trasladosEfectivos", "rhoSiniestrosAgrupado",
+              "kmEtapaTres", "camarasRegion", "camarasConCoordenadas", "camarasRotuladas", "brechaVorazPuntos",
+              "cobHoyCero", "cobOptimaCero"}
+    assert nuevas <= set(s.CIFRAS)
+
+
+@hay_out
+def test_las_etapas_coinciden_con_el_voraz_de_intercambio():
+    """Cada etapa de etapas.csv termina donde se detiene el voraz con su umbral (intercambio.csv), con la misma
+    cobertura aunque el húngaro reasigne qué cámara va a cada destino."""
+    with open(OUT / "tablas" / "etapas.csv", encoding="utf-8", newline="") as f:
+        etapas = list(csv.DictReader(f))
+    with open(OUT / "tablas" / "intercambio.csv", encoding="utf-8", newline="") as f:
+        inter = {r["delta %"]: r for r in csv.DictReader(f)}
+    assert [int(r["N.º"]) for r in etapas] == list(range(1, len(etapas) + 1))
+    for etapa, delta in (("1", "1"), ("2", "0,5"), ("3", "0,25")):
+        hasta = [r for r in etapas if int(r["etapa"]) <= int(etapa)]
+        assert len(hasta) == int(inter[delta]["traslados"])
+        assert float(hasta[-1]["cobertura al cerrar la etapa %"]) == pytest.approx(float(inter[delta]["f %"]))
+        assert all(r["cobertura al cerrar la etapa %"] == "" for r in hasta[:-1] if r["etapa"] == etapa)
+        assert all(float(r["aporte del paso del voraz (puntos)"]) >= float(delta.replace(",", ".")) for r in hasta
+                   if r["etapa"] == etapa)
+
+
 @hay_out
 def test_copia_las_tablas_y_las_figuras(tmp_path):
     s.main(tmp_path, OUT)
