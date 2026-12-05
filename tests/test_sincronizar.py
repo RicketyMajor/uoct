@@ -1,0 +1,117 @@
+"""informe/sincronizar.py: cada cifra del informe sale de una celda (o de una suma) de out/tablas/*.csv."""
+import csv
+import re
+from pathlib import Path
+
+import pytest
+
+from informe import sincronizar as s
+
+RAIZ = Path(__file__).resolve().parents[1]
+OUT = RAIZ / "out"
+hay_out = pytest.mark.skipif(not (OUT / "tablas").is_dir(), reason="falta out/: correr run.py antes")
+
+
+def leer_macros(ruta):
+    texto = ruta.read_text(encoding="utf-8")
+    return dict(re.findall(r"\\newcommand\{\\([A-Za-z]+)\}\{([^}]*)\}", texto))
+
+
+def numero(texto):
+    """'3.804' → 3804.0; '46,0' → 46.0 (punto de miles y coma decimal)."""
+    return float(texto.replace(".", "").replace(",", "."))
+
+
+def calza(fila, filtro):
+    return all(v.fullmatch(fila[k]) if isinstance(v, re.Pattern) else fila[k] == v
+               for k, v in (filtro or {}).items())
+
+
+def ruta_csv(archivo):
+    """out/tablas/<archivo>, o data/procesados/<x> si el archivo es «procesados/<x>»."""
+    if archivo.startswith("procesados/"):
+        return RAIZ / "data" / archivo
+    return OUT / "tablas" / archivo
+
+
+def una_celda(archivo, filtro, columna):
+    with open(ruta_csv(archivo), encoding="utf-8-sig", newline="") as f:
+        filas = [r for r in csv.DictReader(f) if calza(r, filtro)]
+    assert len(filas) == 1, f"{archivo}: el filtro {filtro} debe dar una sola fila"
+    return float(filas[0][columna].replace(",", "."))
+
+
+def esperado(archivo, filtro, columna, operacion):
+    """Lo que la macro debe valer, calculado aquí sin usar sincronizar."""
+    if operacion == "resta":
+        (f1, f2), (c1, c2) = filtro, (columna if isinstance(columna, tuple) else (columna, columna))
+        return una_celda(archivo, f1, c1) - una_celda(archivo, f2, c2)
+    with open(ruta_csv(archivo), encoding="utf-8-sig", newline="") as f:
+        filas = [r for r in csv.DictReader(f) if calza(r, filtro)]
+    if operacion == "filas":
+        return len(filas)
+    if operacion == "texto":
+        assert len(filas) == 1
+        return filas[0][columna]
+    valores = [float(r[columna].replace(",", ".")) for r in filas]
+    if operacion == "celda":
+        assert len(valores) == 1, f"{archivo}: el filtro {filtro} debe dar una sola fila"
+        return valores[0]
+    return {"suma": sum(valores), "km": sum(valores) / 1000, "maximo": max(valores),
+            "minimo": min(valores)}[operacion]
+
+
+def test_formato_con_coma_decimal_y_punto_de_miles():
+    assert s.formato(45.97239448954634, 1) == "46,0"
+    assert s.formato(39.15044546835977, 1) == "39,2"
+    assert s.formato(51.0, 0) == "51"
+    assert s.formato(3804, 0) == "3.804"
+    assert s.formato(0.3466, 2) == "0,35"
+    assert s.formato(1.3e-14, 2) == "0,00"
+
+
+def test_resta_entre_dos_celdas_de_filas_o_columnas_distintas(tmp_path):
+    ruta = tmp_path / "a.csv"
+    ruta.write_text("plan,f %,g %\nx,71.06,45.97\ny,70.38,1\n", encoding="utf-8")
+    tablas = {"a.csv": s.leer(ruta)}
+    assert s.valor(tablas, "brecha", ("a.csv", ({"plan": "x"}, {"plan": "x"}), ("f %", "g %"), 0, "resta")) == "25"
+    assert s.valor(tablas, "cesion", ("a.csv", ({"plan": "x"}, {"plan": "y"}), "f %", 1, "resta")) == "0,7"
+
+
+@hay_out
+def test_cada_macro_coincide_con_su_celda(tmp_path):
+    s.main(tmp_path, OUT)
+    macros = leer_macros(tmp_path / "cifras.tex")
+    assert set(macros) == set(s.CIFRAS)
+    for nombre, regla in s.CIFRAS.items():
+        archivo, filtro, columna, decimales, *resto = regla
+        operacion = resto[0] if resto else "celda"
+        valor = esperado(archivo, filtro, columna, operacion)
+        if operacion == "texto":
+            assert macros[nombre] == valor, nombre
+            continue
+        if decimales:
+            assert re.fullmatch(r"[\d.]+,\d{%d}" % decimales, macros[nombre]), (nombre, macros[nombre])
+        else:
+            assert re.fullmatch(r"\d{1,3}(\.\d{3})*", macros[nombre]), (nombre, macros[nombre])
+        assert abs(numero(macros[nombre]) - valor) <= 0.5 * 10 ** -decimales + 1e-9, (nombre, macros[nombre], valor)
+
+
+@hay_out
+def test_copia_las_tablas_y_las_figuras(tmp_path):
+    s.main(tmp_path, OUT)
+    for sub, patron in (("tablas", "*.tex"), ("figuras", "*.png")):
+        origen = sorted((OUT / sub).glob(patron))
+        assert origen, f"out/{sub} vacío"
+        for f in origen:
+            assert (tmp_path / sub / f.name).read_bytes() == f.read_bytes(), f.name
+
+
+def test_falla_si_falta_un_csv_y_no_escribe_nada(tmp_path):
+    origen = tmp_path / "out"
+    (origen / "tablas").mkdir(parents=True)
+    destino = tmp_path / "informe"
+    destino.mkdir()
+    with pytest.raises(FileNotFoundError, match=r"\.csv"):
+        s.main(destino, origen)
+    assert not (destino / "cifras.tex").exists()
