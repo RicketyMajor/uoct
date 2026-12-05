@@ -18,7 +18,7 @@ from shapely.geometry import Point
 
 from uoct import caso as cs
 from uoct import cobertura as cob
-from uoct import datos, figuras_informe, georef, grafo, modelo, salidas, transicion
+from uoct import datos, figuras_informe, georef, grafo, modelo, salidas, transicion, validacion
 from uoct import observabilidad as obs
 from uoct import siniestros as sn
 
@@ -38,6 +38,9 @@ B_PLAN = 10                             # traslados del plan que se dibuja apart
 LIMITE = 3600                           # s: tope de HiGHS por MILP; si llega antes, es el óptimo con gap 0
 ALFAS = [1.0, 0.99, 0.95, 0.85]         # cobertura exigida en la 2.ª fase lexicográfica: f ≥ α·f*
 PHIS = [0.5, 1.0]                       # fracción del peso de un cruce que cubre una cámara municipal
+ETAPAS = [1.0, 0.5, 0.25]               # aporte mínimo (puntos, valores de DELTAS) de las etapas uno, dos y tres
+SORTEOS, SEMILLA = 5000, 1              # línea base al azar: configuraciones de p cruces de F sorteados
+CRUCE_FISICO_M = 30                     # m: nodos de F a esta distancia o menos son un mismo cruce físico
 ESTADO = {"F (cruces semaforizados)": 527, "C (cámaras)": 56, "C en línea": 43,
           "Cruces con cámara": 54, "Cámaras a < 30 m de un cruce (%)": 93}
 TIEMPOS = []                            # una fila por procedimiento medido
@@ -107,6 +110,8 @@ FASES = [("Datos, red y distancias", ("Carga del caso", "Distancias por la red",
          ("Sensibilidad y escenarios (radio, sentido, peso, φ, siniestros)",
           ("MCLP exacto y lexicográfica (sensibilidad)", "Lexicográfica con cobertura previa",
            "MCLP con peso = siniestros")),
+         ("Validación del plan (azar, robustez y reinstalación)",
+          ("Línea base al azar", "Robustez del plan", "Reinstalar las cámaras fuera de línea")),
          ("Observabilidad, voraz perezoso", ("Voraz de observabilidad",)),
          ("Figuras del informe", ("Figuras del informe",))]
 
@@ -220,7 +225,197 @@ def tablas_siniestros(c, N, total, configs, tablas):
     pd.DataFrame({"nodo": c.F, "peso_jerarquia": [c.w[i] for i in c.F], "siniestros": [conteo[i] for i in c.F],
                   f"siniestros_{ANIO_RECIENTE}": [conteo_r[i] for i in c.F]}
                  ).to_csv(tablas / "siniestros_por_cruce.csv", index=False)      # para la figura de dispersión
-    return pd.DataFrame(filas), pd.DataFrame(filas_r)
+    return pd.DataFrame(filas), pd.DataFrame(filas_r), conteo
+
+
+def plan_por_etapas(c, N, total, inter, nombres, tablas, figuras):
+    """El plan por etapas: el voraz de intercambio decide qué sitios se vacían y cuáles se ocupan, hasta el
+    último paso de la etapa tres, y el húngaro, dentro de cada etapa, qué cámara va a cada destino con el
+    menor recorrido por la red (transicion.etapas_hungaro). Cada etapa termina donde se detiene el voraz con su
+    umbral (ETAPAS), así que su cobertura coincide con intercambio.csv. Escribe etapas.csv/.tex (por etapa y,
+    dentro de ella, en el orden del voraz de los destinos, con una regla al cerrar cada etapa) y el mapa de la
+    etapa dos. Devuelve los pasos, el último paso de cada etapa y los km acumulados al cerrar cada una."""
+    G, C, cams = c.G, c.C, c.cams
+    pasos = inter[0]
+    # Con un umbral el voraz es el mismo hasta que se detiene: cada corrida es un prefijo de la de umbral 0.
+    assert all(v == pasos[:len(v)] for v in inter.values()), "el voraz con umbral no es un prefijo del de umbral 0"
+    fin = [len(inter[u]) - 1 for u in ETAPAS]
+    filas = []
+    for e, paso, a, o, d, m in transicion.etapas_hungaro(G, C, pasos, fin):
+        cierra = paso == fin[e - 1]
+        filas.append({"N.º": paso, "etapa": e, "cámara": cams.iloc[a]["nombre"], "en línea": bool(cams.iloc[a]["en_linea"]),
+                      "desde (nodo)": o, "hasta (nodo)": d, "desde (calles del cruce)": cs.calles(nombres, o),
+                      "hasta (calles del cruce)": cs.calles(nombres, d), "metros": m,
+                      # el aporte es el del paso del voraz que abre el destino (el sitio que vacía puede ser otro)
+                      "aporte del paso del voraz (puntos)": 100 * (pasos[paso][3] - pasos[paso - 1][3]) / total,
+                      "cobertura al cerrar la etapa %": 100 * pasos[paso][3] / total if cierra else ""})
+    etapas = pd.DataFrame(filas)
+    assert list(etapas["N.º"]) == list(range(1, fin[-1] + 1))
+    km, km_voraz = [], []
+    for e, (u, n) in enumerate(zip(ETAPAS, fin), start=1):
+        hasta = etapas[etapas["etapa"] <= e]
+        # Los mismos sitios ocupados que el voraz (la misma cobertura) y, con el húngaro, no más metros.
+        X = transicion.aplicar(C, list(zip(hasta["desde (nodo)"], hasta["hasta (nodo)"])))
+        assert abs(cob.cobertura(X, N, c.w) - inter[u][-1][-1]) <= 1e-9 * total
+        assert abs(100 * inter[u][-1][-1] / total - hasta["cobertura al cerrar la etapa %"].iloc[-1]) < 1e-9
+        km.append(hasta["metros"].sum() / 1000)
+        km_voraz.append(sum(transicion.metros(G, s, t) for _, s, t, _ in pasos[1:n + 1]) / 1000)
+        assert km[-1] <= km_voraz[-1] + 1e-9
+    texto = r">{\raggedright\arraybackslash}p{%scm}"
+    salidas.tabla(etapas, tablas, "etapas", decimales={"metros": 0, "cobertura al cerrar la etapa %": 1},
+                  formato="@{}r" + texto % 2.3 + texto % 3.8 + texto % 3.8 + "r"
+                          + r">{\raggedleft\arraybackslash}p{1.6cm}@{}",
+                  encabezados={"cámara": "Cámara", "desde (calles del cruce)": "Desde", "hasta (calles del cruce)": "Hasta",
+                               "metros": "Metros", "cobertura al cerrar la etapa %": "Cobertura al cerrar la etapa (%)"},
+                  solo_csv=["etapa", "en línea", "desde (nodo)", "hasta (nodo)", "aporte del paso del voraz (puntos)"],
+                  reglas=fin[:-1])
+    # Solo en el .tex, «Avenida» → «Av.», para que Desde y Hasta quepan en una o dos líneas en el ancho de la
+    # página; el CSV conserva los nombres completos de OpenStreetMap.
+    tex = tablas / "etapas.tex"
+    tex.write_text(tex.read_text(encoding="utf-8").replace("Avenida ", "Av. "), encoding="utf-8")
+    # El mapa de la etapa dos, con el número de cada traslado (el paso del voraz) junto a su destino.
+    dos = etapas[etapas["etapa"] <= 2]
+    tras = list(zip(dos["desde (nodo)"], dos["hasta (nodo)"]))
+    quedan = list(C)
+    for o, _ in tras:
+        quedan.remove(o)                      # cada traslado saca una cámara de su origen
+    salidas.mapa(G, c.pol, [(set(quedan), dict(color="tab:green", markersize=22, label="Cámara que se queda")),
+                            ({o for o, _ in tras}, dict(color="tab:red", markersize=22, label="Cámara que se mueve")),
+                            ({d for _, d in tras}, dict(color="tab:blue", markersize=22, marker="^",
+                                                        label="Ubicación nueva"))],
+                 figuras / "etapas.png", "", flechas=tras,
+                 etiquetas=[(d, str(k)) for k, d in zip(dos["N.º"], dos["hasta (nodo)"])])
+    print("Plan por etapas, km por la red (húngaro / emparejamiento del voraz): "
+          + "; ".join(f"etapa {e}: {a:.1f} / {b:.1f}" for e, (a, b) in enumerate(zip(km, km_voraz), start=1)))
+    return pasos, fin, km
+
+
+def validaciones(c, N, total, d, Xl, plan, pasos, fin, km_etapas, conteo, nombres, tablas):
+    """Las validaciones del plan: línea base al azar, peso y siniestros
+    de los cruces con y sin cámara, reinstalar las fuera de línea, los cruces cubiertos de cada plan, la
+    robustez del plan base con otros criterios, los traslados entre nodos de un mismo cruce físico y la
+    correlación con los nodos agrupados. `conteo` (siniestros por cruce) es None sin los datos de CONASET:
+    entonces se omiten las partes que los usan. Devuelve las tablas para imprimir."""
+    G, F, C, C_ef, cams, w = c.G, c.F, c.C, c.C_ef, c.cams, c.w
+    pct = lambda f, t=total: 100 * f / t    # noqa: E731
+    f_hoy = cob.cobertura(C, N, w)
+
+    # Línea base al azar: p cruces de F sin criterio, con semilla fija.
+    vals = medir("Línea base al azar (cobertura de cruces sorteados)",
+                 f"{SORTEOS} sorteos de {len(C)} cruces de F, semilla {SEMILLA}",
+                 validacion.azar, N, w, F, len(C), SORTEOS, SEMILLA)
+    ra = validacion.resumen_azar(vals, f_hoy)
+    salidas.tabla(pd.DataFrame({"indicador": ["Sorteos", "Cruces de F por sorteo", "Semilla",
+                                              "Cobertura media (%)", "Percentil 5 (%)", "Percentil 95 (%)",
+                                              "Cobertura de la configuración actual (%)",
+                                              "Sorteos con menos cobertura que la actual"],
+                                "valor": pd.Series([SORTEOS, len(C), SEMILLA, pct(ra["media"]), pct(ra["p5"]),
+                                                    pct(ra["p95"]), pct(f_hoy), ra["superados"]], dtype=object)}),
+                  tablas, "azar")
+    con = sorted(set(C))
+    sin = [i for i in F if i not in set(C)]
+    filas = []
+    for nombre, nodos in (("con cámara hoy", con), ("sin cámara", sin)):
+        fila_g = {"cruces de F": nombre, "cruces": len(nodos),
+                  "peso medio (veh/día)": sum(w[i] for i in nodos) / len(nodos)}
+        if conteo is not None:
+            fila_g["siniestros medios por cruce, 2020 a 2025"] = sum(conteo[i] for i in nodos) / len(nodos)
+        filas.append(fila_g)
+    salidas.tabla(pd.DataFrame(filas), tablas, "con_camara", decimales={"peso medio (veh/día)": 0})
+
+    # Reinstalar las fuera de línea (D7): las en línea quedan en su sitio y las fuera de línea van a donde más
+    # aportan. Es el MCLP exacto con a lo más tantas ubicaciones fuera de las en línea como cámaras fuera de línea.
+    fuera = [a for a in range(len(C)) if not cams.iloc[a]["en_linea"]]
+    ir = {}
+    Xr, fr = modelo.exacto(N, w, F, len(C), set(C_ef), len(fuera), limite=LIMITE, info=ir)
+    anotar("Reinstalar las cámaras fuera de línea (MCLP con las en línea fijas)",
+           f"{len(C_ef)} en línea fijas, {len(fuera)} por ubicar", ir)
+    nuevas = sorted(Xr - set(C_ef))
+    # Dejar fijas las en línea no cambia el óptimo: el MILP puede omitir una que no aporta, pero sumarla no baja f.
+    assert abs(cob.cobertura(set(C_ef) | set(nuevas), N, w) - fr) <= 1e-9 * fr
+    origenes = [C[a] for a in fuera]
+    plan_r = transicion.hungaro(G, origenes, nuevas)
+    cam_r = [fuera[i] for i in transicion.indices_plan(origenes, plan_r)]
+    reinst = pd.DataFrame([{"cámara": cams.iloc[a]["nombre"], "desde (nodo)": o, "hasta (nodo)": dd,
+                            "desde (calles del cruce)": cs.calles(nombres, o),
+                            "hasta (calles del cruce)": cs.calles(nombres, dd), "metros": m}
+                           for a, (o, dd, m) in sorted(zip(cam_r, plan_r))])
+    salidas.tabla(reinst, tablas, "reinstalar", decimales=0,
+                  formato=r">{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}p{5.0cm}"
+                          r">{\raggedright\arraybackslash}p{5.0cm}r",
+                  encabezados={"cámara": "Cámara", "desde (calles del cruce)": "Desde",
+                               "hasta (calles del cruce)": "Hasta", "metros": "Metros"},
+                  solo_csv=["desde (nodo)", "hasta (nodo)"])
+
+    # Cada plan en cruces cubiertos (en número) y en cobertura.
+    pasos_de = lambda n: [(s, e) for _, s, e, _ in pasos[1:n + 1]]    # noqa: E731
+    configs = [("Hoy", C, 0, 0.0)]
+    configs += [(f"Etapa {nombre}", transicion.aplicar(C, pasos_de(n)), n, k)          # km con el húngaro por etapa
+                for nombre, n, k in zip(("uno", "dos", "tres"), fin, km_etapas)]
+    configs += [(f"Reinstalar las {len(fuera)} fuera de línea", transicion.aplicar(C, plan_r), len(plan_r),
+                 sum(m for *_, m in plan_r) / 1000),
+                ("Óptima (lexicográfica)", Xl, len(plan), sum(m for *_, m in plan) / 1000)]
+    planes = pd.DataFrame([{"configuración": nombre, "traslados": t, "km por la red": k,
+                            "cruces cubiertos": len(cob.cubiertos_por(N, X)),
+                            "% de F": pct(len(cob.cubiertos_por(N, X)), len(F)), "cobertura %": pct(cob.cobertura(X, N, w))}
+                           for nombre, X, t, k in configs])
+    assert abs(planes["cobertura %"].iloc[-2] - pct(fr)) < 1e-9
+    salidas.tabla(planes, tablas, "planes")
+
+    # Robustez (D8): el plan base medido con otros criterios, frente a lo actual y al óptimo de cada uno.
+    prev = cs.previos(c, N, "vías estratégicas", max_m=MAX_M)
+    w_phi, ext = cob.descontar(w, prev, 0.5)
+    criterios = [("Pesos iguales", N, {i: 1.0 for i in F}, 0.0)]
+    if conteo is not None:
+        criterios.append(("Siniestros como peso (% de los asignados a F)", N, {i: float(conteo[i]) for i in F}, 0.0))
+    criterios += [(f"R = {R} m", cob.vecinos(d["aguas arriba"], R), w, 0.0) for R in (200, 400)]
+    criterios += [("Sin sentido de tránsito", cob.vecinos(d["sin sentido"], R_BASE), w, 0.0),
+                  ("Cámaras municipales en las vías troncales y primarias, φ = 0,5", N, w_phi, ext)]
+    filas, infos = [], []
+    for nombre, Na, wa, base in criterios:
+        infos.append({})
+        _, fa = modelo.exacto(Na, wa, F, len(C), limite=LIMITE, info=infos[-1])
+        t = sum(wa.values()) + base
+        hoy, plan_a, opt = (pct(cob.cobertura(C, Na, wa) + base, t), pct(cob.cobertura(Xl, Na, wa) + base, t),
+                            pct(fa + base, t))
+        filas.append({"criterio": nombre, "actual %": hoy, "plan base %": plan_a, "óptimo del criterio %": opt,
+                      "ganancia capturada %": 100 * validacion.captura(hoy, plan_a, opt)})
+    anotar("Robustez del plan: el óptimo de cada criterio", f"{len(criterios)} criterios, {len(C)} cámaras",
+           juntar(infos))
+    robustez = pd.DataFrame(filas)
+    salidas.tabla(robustez, tablas, "robustez", formato=columnas_latex(5.2, 4, 2.0),
+                  encabezados={"criterio": "Criterio", "actual %": "Actual (%)", "plan base %": "Plan base (%)",
+                               "óptimo del criterio %": "Óptimo del criterio (%)",
+                               "ganancia capturada %": "Ganancia capturada (%)"})
+
+    # Traslados entre nodos de un mismo cruce físico (D16): nodos de F a ≤ CRUCE_FISICO_M m, encadenados.
+    grupo = validacion.grupos(G, F, CRUCE_FISICO_M)
+    despues = transicion.aplicar(C, plan)
+    assert set(despues) == Xl
+    fisicos = pd.DataFrame({"indicador": [f"Cruces físicos (nodos de F a ≤ {CRUCE_FISICO_M} m, encadenados)",
+                                          "Cruces físicos con más de un nodo", "Traslados del plan base",
+                                          "Traslados con origen y destino en el mismo cruce físico",
+                                          "Cámaras que cambian de cruce físico (traslados efectivos)"],
+                            "valor": [len(set(grupo.values())),
+                                      sum(k > 1 for k in pd.Series(list(grupo.values())).value_counts()),
+                                      len(plan), validacion.mismo_cruce(plan, grupo),
+                                      validacion.efectivos(C, despues, grupo)]})
+    salidas.tabla(fisicos, tablas, "cruces_fisicos")
+
+    # ρ de Spearman con los nodos agrupados (D3): peso máximo y siniestros sumados de cada cruce físico.
+    agrupados = None
+    if conteo is not None:
+        filas = []
+        for unidad, pesos_u, sin_u in [("nodo de F", {i: w[i] for i in F}, conteo),
+                                       (f"cruce físico (nodos a ≤ {CRUCE_FISICO_M} m), peso máximo del grupo",
+                                        validacion.por_grupo({i: w[i] for i in F}, grupo, max),
+                                        validacion.por_grupo(conteo, grupo, sum))]:
+            rho, p = sn.spearman(pesos_u, sin_u)
+            filas.append({"unidad": unidad, "unidades": len(pesos_u), "con algún siniestro": sum(v > 0 for v in sin_u.values()),
+                          "ρ de Spearman": rho, "p-valor": sn.texto_p(p)})
+        agrupados = pd.DataFrame(filas)
+        salidas.tabla(agrupados, tablas, "siniestros_agrupados", decimales=2, formato=columnas_latex(6.0, 4, 1.8))
+    return planes, robustez, fisicos, agrupados
 
 
 def main():
@@ -260,6 +455,12 @@ def main():
                                    "tramos de la comuna": int(n_q.get(cob.FLUJO_RESTO, 0))}]),
                   tablas, "pesos_clase")
     inv = datos.leer_inventario(INVENTARIO).dropna(subset=["lat", "lon"])
+    # El inventario completo: cuántas cámaras tiene la UOCT en la región y cuántas traen coordenadas.
+    salidas.tabla(pd.DataFrame({"indicador": ["Registros de la hoja «RM» (cámaras de la UOCT en la Región Metropolitana)",
+                                              "De ellos, con coordenadas",
+                                              "Rotuladas con la comuna de Santiago (con coordenadas, antes del filtro de 300 m)"],
+                                "valor": [len(datos.registros(INVENTARIO)), len(inv), len(datos.camaras_comuna(inv))]}),
+                  tablas, "inventario")
     dentro_pol = gpd.GeoSeries(gpd.points_from_xy(inv["lon"], inv["lat"]), crs=4326).to_crs(G.graph["crs"]).within(pol)
     ajenas = int((dentro_pol.to_numpy() & (inv["comuna"].fillna("") != "Santiago").to_numpy()).sum())
     pares_F = len(cKDTree([(G.nodes[j]["x"], G.nodes[j]["y"]) for j in F]).query_pairs(30))
@@ -368,7 +569,7 @@ def main():
                             "gap 2.ª fase %": 100 * info["fase2"]["gap"],
                             "óptimo 2.ª fase": "sí" if info["fase2"]["optimo"] else "no"})
     salidas.tabla(pd.DataFrame(filas_a), tablas, "alfa", decimales=2, formato=columnas_latex(2.2, 7, 1.6),
-                  encabezados={"f %": "cobertura %"})
+                  encabezados={"f %": "cobertura %", "gap 2.ª fase %": "brecha 2.ª fase %"})
 
     # Escenario de 43 cámaras (KS): solo las en línea, p = 43, frente a las 56.
     filas_43 = []
@@ -383,7 +584,7 @@ def main():
                          "óptimo probado": "sí" if i["optimo"] else "no"})
     esc43 = pd.DataFrame(filas_43)
     salidas.tabla(esc43, tablas, "escenario_43", decimales=2, formato=columnas_latex(2.2, 8, 1.4),
-                  encabezados={"f(actual) %": "actual %", "óptimo %": "óptima %"})
+                  encabezados={"f(actual) %": "actual %", "óptimo %": "óptima %", "gap %": "brecha %"})
 
     Xl, fl, quedan, _ = lex[f"{len(C)} cámaras", 1.0]
     ie = {}
@@ -398,13 +599,19 @@ def main():
     salidas.tabla(pd.DataFrame(plan, columns=["desde (nodo)", "hasta (nodo)", "metros"]), tablas, "traslados")
     # El mismo plan con las calles de cada cruce, como en la app: es la tabla del informe (Anexo C).
     nombres = georef.nombres_por_nodo(G)
-    salidas.tabla(pd.DataFrame([(cs.calles(nombres, o), cs.calles(nombres, d), m) for o, d, m in plan],
-                               columns=["desde (calles del cruce)", "hasta (calles del cruce)", "metros"]),
-                  tablas, "traslados_calles", decimales=0, formato=r">{\raggedright\arraybackslash}p{6.6cm}>{\raggedright\arraybackslash}p{6.6cm}r")
+    # Con el número de cada traslado y el nombre de la cámara en el inventario (las del mismo cruce se distinguen).
+    mover = transicion.por_mover_indices(C, Xl)
+    cam_plan = [mover[i] for i in transicion.indices_plan([C[a] for a in mover], plan)]
+    salidas.tabla(pd.DataFrame([(k, cams.iloc[a]["nombre"], cs.calles(nombres, o), cs.calles(nombres, d), m)
+                                for k, (a, (o, d, m)) in enumerate(zip(cam_plan, plan), start=1)],
+                               columns=["N.º", "cámara", "desde (calles del cruce)", "hasta (calles del cruce)", "metros"]),
+                  tablas, "traslados_calles", decimales=0,
+                  formato="r" + r">{\raggedright\arraybackslash}p{2.8cm}" + r">{\raggedright\arraybackslash}p{4.8cm}" * 2 + "r")
     inter = medir("Voraz de intercambio", f"δ ∈ {{{'; '.join(coma(x) for x in DELTAS)}}} %, {len(C)} cámaras",
                   lambda: {pct: transicion.voraz_intercambio(N, w, F, C, pct / 100 * total) for pct in DELTAS})
     salidas.tabla(pd.DataFrame([{"delta %": coma(k), "traslados": len(v) - 1, "f %": 100 * v[-1][-1] / total}
                                 for k, v in inter.items()]), tablas, "intercambio")
+    pasos, fin, km_etapas = plan_por_etapas(c, N, total, inter, nombres, tablas, figuras)
 
     salidas.figura_estado(G, pol, F, cams, figuras / "estado.png")
     salidas.mapa(G, pol, [(set(C) - Xl, dict(color="tab:red", markersize=22, label="Cámara que se mueve")),
@@ -494,6 +701,7 @@ def main():
     else:
         print(f"Sin siniestros: falta {SINIESTROS.relative_to(RAIZ).as_posix()} "
               "(se baja con python preprocesamiento/descargar_siniestros.py); se sigue sin esas tablas")
+    valid = validaciones(c, N, total, d, Xl, plan, pasos, fin, km_etapas, tab_s[2] if tab_s is not None else None, nombres, tablas)
 
     # Observabilidad: cuántos flujos de tramo se deducen con las cámaras (supuestos en uoct/observabilidad.py)
     dentro = {x for x, dat in G.nodes(data=True) if pol.contains(Point(dat["x"], dat["y"]))}
@@ -531,11 +739,11 @@ def main():
 
     # Tiempos y gaps de todos los procedimientos (KS), con la máquina, las versiones y el total de run.py.
     tiempos = pd.DataFrame(TIEMPOS)
-    salidas.tabla(tiempos, tablas, "tiempos", decimales=2,
+    salidas.tabla(tiempos, tablas, "tiempos", decimales=2, encabezados={"gap %": "brecha %"},
                   formato=r">{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{3.6cm}rrrrl")
     total_run = time.perf_counter() - t0
     salidas.tabla(por_fase(tiempos, total_run), tablas, "tiempos_fases", decimales=2,
-                  formato=columnas_latex(6.4, 4, 2.0))
+                  formato=columnas_latex(6.4, 4, 2.0), encabezados={"gap máximo %": "brecha máxima %"})
     cpu, nucleos, memoria = maquina_cpu()
     maquina = pd.DataFrame({"dato": ["procesador", "núcleos", "memoria RAM (GB)", "sistema", "Python",
                                      "HiGHS (highspy)", "Pyomo",
@@ -562,6 +770,9 @@ def main():
     if tab_s is not None:
         print(tab_s[0].round(1).to_string(index=False))
         print(tab_s[1].round(2).to_string(index=False))
+    for t in valid:
+        if t is not None:
+            print(t.round(2).to_string(index=False))
     print(observ.round(1).to_string(index=False))
     print(f"Voraz de observabilidad: {len(curva_o)} cámaras llegan al {100 * curva_o[-1][1] / rc:.1f} % del rango "
           f"({rc} flujos independientes en {len(base.u)} tramos)")
