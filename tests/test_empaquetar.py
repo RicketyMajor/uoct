@@ -44,3 +44,14 @@ def test_sin_el_informe_no_arma_el_zip(repo, tmp_path):
     with pytest.raises(SystemExit, match="No existe el informe"):
         empaquetar(tmp_path / "no-existe.pdf", repo)
     assert not list(repo.glob("*.zip"))
+
+
+def test_el_readme_de_la_raiz_apunta_las_imagenes_dentro_de_codigo(repo, tmp_path):
+    (repo / "README.md").write_text("![app](docs/img/app.png)\n<img src=\"docs/gif/a.gif\">\n", encoding="utf-8")
+    git(repo, "commit", "-q", "-am", "readme")
+    pdf = tmp_path / "informe.pdf"
+    pdf.write_bytes(b"%PDF-1.4 prueba")
+    z = zipfile.ZipFile(empaquetar(pdf, repo))
+    raiz = z.read("README.md").decode("utf-8")
+    assert "](codigo/docs/img/app.png)" in raiz and 'src="codigo/docs/gif/a.gif"' in raiz
+    assert "](docs/img/app.png)" in z.read("codigo/README.md").decode("utf-8")

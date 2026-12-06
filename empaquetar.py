@@ -24,7 +24,9 @@ def empaquetar(pdf, repo=RAIZ):
     git("archive", "--format=zip", "--prefix=codigo/", "-o", str(salida), "HEAD")
     with zipfile.ZipFile(salida, "a") as z:
         z.write(pdf, INFORME)
-        z.write(repo / "README.md", "README.md")
+        # El código va bajo codigo/: el README de la raíz apunta sus imágenes ahí.
+        readme = (repo / "README.md").read_text(encoding="utf-8")
+        z.writestr("README.md", readme.replace("](docs/", "](codigo/docs/").replace('src="docs/', 'src="codigo/docs/'))
     return salida
 
 
